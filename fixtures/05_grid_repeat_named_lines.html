@@ -1,0 +1,5 @@
+<div id="root" style="display:grid; width:310px; height:100px; grid-template-columns:[ outer-start nav-start ] 50px [ nav-end ] repeat(2, [ col-start ] 40px 1fr [ col-end ]) [ outer-end ]; grid-template-rows:repeat(2, 1fr); gap:10px;">
+  <div id="nav" style="grid-column:nav-start / nav-end; grid-row:1 / 3;"></div>
+  <div id="span_named" style="grid-column:col-start 1 / col-end 2; grid-row:1;"></div>
+  <div id="tail" style="grid-column:2 / outer-end; grid-row:2;"></div>
+</div>

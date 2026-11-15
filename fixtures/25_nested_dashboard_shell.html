@@ -1,0 +1,19 @@
+<div id="root" style="position:relative; display:grid; width:480px; height:300px; grid-template-columns:1fr 4px 180px; grid-template-rows:24px 1fr; grid-template-areas:'toolbar toolbar toolbar' 'editor divider viewer';">
+  <div id="toolbar" style="grid-area:toolbar; display:flex; align-items:center; padding:0 8px; column-gap:8px;">
+    <div id="brand" style="width:64px; height:16px;"></div>
+    <div id="tabs" style="flex-grow:1; height:16px;"></div>
+    <div id="clock" style="width:48px; height:16px;"></div>
+  </div>
+  <div id="editor" style="grid-area:editor; min-width:120px;"></div>
+  <div id="divider" style="grid-area:divider;"></div>
+  <div id="viewer" style="grid-area:viewer; display:flex; flex-direction:column; overflow:hidden;">
+    <div id="vhdr" style="height:20px; flex-shrink:0;"></div>
+    <div id="stage" style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); column-gap:6px; flex-grow:1; min-height:60px; padding:4px;">
+      <div id="pane_a"></div>
+      <div id="pane_b"></div>
+    </div>
+    <div id="dock" style="flex-shrink:0; padding:6px;" data-words="80x14,70x14,90x14"></div>
+    <div id="telem" style="height:36px; flex-shrink:0;"></div>
+  </div>
+  <div id="toast" style="position:absolute; right:12px; bottom:12px; width:120px; height:28px;"></div>
+</div>

@@ -1,0 +1,212 @@
+{
+  "fixture": "01_grid_basic_tracks",
+  "root": {
+    "id": "root",
+    "x": 0,
+    "y": 0,
+    "width": 300,
+    "height": 160,
+    "client_width": 296,
+    "client_height": 156,
+    "scroll_width": 296,
+    "scroll_height": 156,
+    "padding": {
+      "top": 10,
+      "right": 10,
+      "bottom": 10,
+      "left": 10
+    },
+    "border": {
+      "top": 2,
+      "right": 2,
+      "bottom": 2,
+      "left": 2
+    },
+    "children": [
+      {
+        "id": "c1",
+        "x": 12,
+        "y": 12,
+        "width": 60,
+        "height": 40,
+        "client_width": 60,
+        "client_height": 40,
+        "scroll_width": 60,
+        "scroll_height": 40,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "c2",
+        "x": 84,
+        "y": 12,
+        "width": 69,
+        "height": 40,
+        "client_width": 69,
+        "client_height": 40,
+        "scroll_width": 69,
+        "scroll_height": 40,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "c3",
+        "x": 165,
+        "y": 12,
+        "width": 37,
+        "height": 40,
+        "client_width": 37,
+        "client_height": 40,
+        "scroll_width": 37,
+        "scroll_height": 40,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "c4",
+        "x": 214,
+        "y": 12,
+        "width": 74,
+        "height": 40,
+        "client_width": 74,
+        "client_height": 40,
+        "scroll_width": 74,
+        "scroll_height": 40,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "c5",
+        "x": 12,
+        "y": 60,
+        "width": 60,
+        "height": 88,
+        "client_width": 60,
+        "client_height": 88,
+        "scroll_width": 60,
+        "scroll_height": 88,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "c6",
+        "x": 84,
+        "y": 60,
+        "width": 69,
+        "height": 88,
+        "client_width": 69,
+        "client_height": 88,
+        "scroll_width": 69,
+        "scroll_height": 88,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "c7",
+        "x": 165,
+        "y": 60,
+        "width": 37,
+        "height": 88,
+        "client_width": 37,
+        "client_height": 88,
+        "scroll_width": 37,
+        "scroll_height": 88,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "c8",
+        "x": 214,
+        "y": 60,
+        "width": 74,
+        "height": 88,
+        "client_width": 74,
+        "client_height": 88,
+        "scroll_width": 74,
+        "scroll_height": 88,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      }
+    ]
+  }
+}

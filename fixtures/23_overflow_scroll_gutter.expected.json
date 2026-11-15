@@ -1,0 +1,74 @@
+{
+  "fixture": "23_overflow_scroll_gutter",
+  "root": {
+    "id": "root",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 100,
+    "client_width": 156,
+    "client_height": 96,
+    "scroll_width": 232,
+    "scroll_height": 206,
+    "padding": {
+      "top": 6,
+      "right": 6,
+      "bottom": 6,
+      "left": 6
+    },
+    "border": {
+      "top": 2,
+      "right": 2,
+      "bottom": 2,
+      "left": 2
+    },
+    "children": [
+      {
+        "id": "pct_fill",
+        "x": 8,
+        "y": 8,
+        "width": 144,
+        "height": 14,
+        "client_width": 144,
+        "client_height": 14,
+        "scroll_width": 144,
+        "scroll_height": 14,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "wide_tall",
+        "x": 8,
+        "y": 22,
+        "width": 220,
+        "height": 180,
+        "client_width": 220,
+        "client_height": 180,
+        "scroll_width": 220,
+        "scroll_height": 180,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      }
+    ]
+  }
+}

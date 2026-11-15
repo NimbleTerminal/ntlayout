@@ -1,0 +1,145 @@
+{
+  "fixture": "21_block_vertical_and_margins",
+  "root": {
+    "id": "root",
+    "x": 0,
+    "y": 0,
+    "width": 240,
+    "height": 177,
+    "client_width": 236,
+    "client_height": 173,
+    "scroll_width": 236,
+    "scroll_height": 173,
+    "padding": {
+      "top": 10,
+      "right": 10,
+      "bottom": 10,
+      "left": 10
+    },
+    "border": {
+      "top": 2,
+      "right": 2,
+      "bottom": 2,
+      "left": 2
+    },
+    "children": [
+      {
+        "id": "m1",
+        "x": 22,
+        "y": 24,
+        "width": 191,
+        "height": 20,
+        "client_width": 191,
+        "client_height": 20,
+        "scroll_width": 191,
+        "scroll_height": 20,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "m2",
+        "x": 12,
+        "y": 62,
+        "width": 216,
+        "height": 25,
+        "client_width": 216,
+        "client_height": 25,
+        "scroll_width": 216,
+        "scroll_height": 25,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "m3_neg",
+        "x": 12,
+        "y": 97,
+        "width": 216,
+        "height": 20,
+        "client_width": 216,
+        "client_height": 20,
+        "scroll_width": 216,
+        "scroll_height": 20,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "bfc",
+        "x": 12,
+        "y": 131,
+        "width": 216,
+        "height": 34,
+        "client_width": 216,
+        "client_height": 34,
+        "scroll_width": 216,
+        "scroll_height": 34,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "children": [
+          {
+            "id": "bfc_in",
+            "x": 0,
+            "y": 8,
+            "width": 216,
+            "height": 18,
+            "client_width": 216,
+            "client_height": 18,
+            "scroll_width": 216,
+            "scroll_height": 18,
+            "padding": {
+              "top": 0,
+              "right": 0,
+              "bottom": 0,
+              "left": 0
+            },
+            "border": {
+              "top": 0,
+              "right": 0,
+              "bottom": 0,
+              "left": 0
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

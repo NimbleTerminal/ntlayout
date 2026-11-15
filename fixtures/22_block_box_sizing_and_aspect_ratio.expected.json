@@ -1,0 +1,120 @@
+{
+  "fixture": "22_block_box_sizing_and_aspect_ratio",
+  "root": {
+    "id": "root",
+    "x": 0,
+    "y": 0,
+    "width": 260,
+    "height": 344,
+    "client_width": 260,
+    "client_height": 344,
+    "scroll_width": 260,
+    "scroll_height": 344,
+    "padding": {
+      "top": 10,
+      "right": 10,
+      "bottom": 10,
+      "left": 10
+    },
+    "border": {
+      "top": 0,
+      "right": 0,
+      "bottom": 0,
+      "left": 0
+    },
+    "children": [
+      {
+        "id": "bdr_box",
+        "x": 10,
+        "y": 10,
+        "width": 120,
+        "height": 50,
+        "client_width": 112,
+        "client_height": 42,
+        "scroll_width": 112,
+        "scroll_height": 42,
+        "padding": {
+          "top": 8,
+          "right": 8,
+          "bottom": 8,
+          "left": 8
+        },
+        "border": {
+          "top": 4,
+          "right": 4,
+          "bottom": 4,
+          "left": 4
+        }
+      },
+      {
+        "id": "cnt_box",
+        "x": 10,
+        "y": 70,
+        "width": 144,
+        "height": 74,
+        "client_width": 136,
+        "client_height": 66,
+        "scroll_width": 136,
+        "scroll_height": 66,
+        "padding": {
+          "top": 8,
+          "right": 8,
+          "bottom": 8,
+          "left": 8
+        },
+        "border": {
+          "top": 4,
+          "right": 4,
+          "bottom": 4,
+          "left": 4
+        }
+      },
+      {
+        "id": "ar_w",
+        "x": 10,
+        "y": 154,
+        "width": 160,
+        "height": 90,
+        "client_width": 160,
+        "client_height": 90,
+        "scroll_width": 160,
+        "scroll_height": 90,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "ar_clamped",
+        "x": 10,
+        "y": 254,
+        "width": 200,
+        "height": 80,
+        "client_width": 200,
+        "client_height": 80,
+        "scroll_width": 200,
+        "scroll_height": 80,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      }
+    ]
+  }
+}

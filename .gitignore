@@ -1,0 +1,31 @@
+# Binaries, build artifacts & coverage
+bin/
+dist/
+.task/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.txt
+*.wasm
+
+# Generated browser runtime assets (exported by task build-wasm-site)
+web/demos/
+web/booba/
+web/ghostty-web/
+web/ntwebterm/
+web/wasm_exec.js
+web/LICENSE
+web/THIRD_PARTY_NOTICES.md
+
+# Go workspace
+go.work
+go.work.sum
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/

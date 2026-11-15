@@ -1,0 +1,97 @@
+{
+  "fixture": "19_flex_baseline",
+  "root": {
+    "id": "root",
+    "x": 0,
+    "y": 0,
+    "width": 260,
+    "height": 54,
+    "client_width": 260,
+    "client_height": 54,
+    "scroll_width": 260,
+    "scroll_height": 54,
+    "padding": {
+      "top": 8,
+      "right": 8,
+      "bottom": 8,
+      "left": 8
+    },
+    "border": {
+      "top": 0,
+      "right": 0,
+      "bottom": 0,
+      "left": 0
+    },
+    "children": [
+      {
+        "id": "fb1",
+        "x": 8,
+        "y": 8,
+        "width": 54,
+        "height": 32,
+        "client_width": 50,
+        "client_height": 28,
+        "scroll_width": 50,
+        "scroll_height": 28,
+        "padding": {
+          "top": 10,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 2,
+          "right": 2,
+          "bottom": 2,
+          "left": 2
+        }
+      },
+      {
+        "id": "fb2",
+        "x": 74,
+        "y": 10,
+        "width": 60,
+        "height": 36,
+        "client_width": 60,
+        "client_height": 36,
+        "scroll_width": 60,
+        "scroll_height": 36,
+        "padding": {
+          "top": 4,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "fb3",
+        "x": 146,
+        "y": 12,
+        "width": 40,
+        "height": 26,
+        "client_width": 40,
+        "client_height": 26,
+        "scroll_width": 40,
+        "scroll_height": 26,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      }
+    ]
+  }
+}

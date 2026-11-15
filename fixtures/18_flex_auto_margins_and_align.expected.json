@@ -1,0 +1,97 @@
+{
+  "fixture": "18_flex_auto_margins_and_align",
+  "root": {
+    "id": "root",
+    "x": 0,
+    "y": 0,
+    "width": 300,
+    "height": 80,
+    "client_width": 300,
+    "client_height": 80,
+    "scroll_width": 300,
+    "scroll_height": 80,
+    "padding": {
+      "top": 6,
+      "right": 6,
+      "bottom": 6,
+      "left": 6
+    },
+    "border": {
+      "top": 0,
+      "right": 0,
+      "bottom": 0,
+      "left": 0
+    },
+    "children": [
+      {
+        "id": "left_logo",
+        "x": 6,
+        "y": 28,
+        "width": 50,
+        "height": 24,
+        "client_width": 50,
+        "client_height": 24,
+        "scroll_width": 50,
+        "scroll_height": 24,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "center_pill",
+        "x": 110,
+        "y": 25,
+        "width": 70,
+        "height": 30,
+        "client_width": 70,
+        "client_height": 30,
+        "scroll_width": 70,
+        "scroll_height": 30,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "right_status",
+        "x": 234,
+        "y": 6,
+        "width": 60,
+        "height": 68,
+        "client_width": 60,
+        "client_height": 68,
+        "scroll_width": 60,
+        "scroll_height": 68,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      }
+    ]
+  }
+}

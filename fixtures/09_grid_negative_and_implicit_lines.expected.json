@@ -1,0 +1,97 @@
+{
+  "fixture": "09_grid_negative_and_implicit_lines",
+  "root": {
+    "id": "root",
+    "x": 0,
+    "y": 0,
+    "width": 300,
+    "height": 70,
+    "client_width": 300,
+    "client_height": 70,
+    "scroll_width": 310,
+    "scroll_height": 70,
+    "padding": {
+      "top": 0,
+      "right": 0,
+      "bottom": 0,
+      "left": 0
+    },
+    "border": {
+      "top": 0,
+      "right": 0,
+      "bottom": 0,
+      "left": 0
+    },
+    "children": [
+      {
+        "id": "neg_col",
+        "x": 55,
+        "y": 0,
+        "width": 165,
+        "height": 40,
+        "client_width": 165,
+        "client_height": 40,
+        "scroll_width": 165,
+        "scroll_height": 40,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "beyond_right",
+        "x": 225,
+        "y": 45,
+        "width": 85,
+        "height": 25,
+        "client_width": 85,
+        "client_height": 25,
+        "scroll_width": 85,
+        "scroll_height": 25,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "before_first",
+        "x": 0,
+        "y": 45,
+        "width": 50,
+        "height": 25,
+        "client_width": 50,
+        "client_height": 25,
+        "scroll_width": 50,
+        "scroll_height": 25,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      }
+    ]
+  }
+}

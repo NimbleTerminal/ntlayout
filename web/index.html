@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ntlayout · 2D CSS Grid, Flexbox &amp; Spatial Layout for Bubble Tea &amp; Go</title>
+  <link rel="stylesheet" href="site.css?v=1">
+</head>
+<body>
+  <header>
+    <a class="brand" href="./">ntlayout<span>CSS Grid Level 1, Flexbox Level 1, cumulative cell/pixel rounding &amp; 3D projection.</span></a>
+    <a href="https://github.com/NimbleTerminal/ntlayout">Source ↗</a>
+  </header>
+  <main>
+    <nav aria-label="Examples">
+      <a href="?demo=trading-dashboard" data-demo="trading-dashboard">
+        <strong>Trading Dashboard (CSS Grid)</strong>
+        <span>Declarative "ntlayout": "1" grid areas, $sidebar runtime vars, ntcharts/v2 streams, and merged box borders.</span>
+      </a>
+      <a href="?demo=wall-of-screens" data-demo="wall-of-screens">
+        <strong>3D Wall of Screens (Spatial)</strong>
+        <span>Projects the exact same dashboard.ntlayout.json onto Cylinder, Plane &amp; Billboard 3D surfaces via nt3d + ntpicture.</span>
+      </a>
+      <a href="?demo=nebula-editor-shell" data-demo="nebula-editor-shell">
+        <strong>Nebula Studio Shell</strong>
+        <span>Responsive &lt;76ch collapse, draggable $right-pane splitter, repeat(2, 1fr) A/B tap split, and collapsible dock.</span>
+      </a>
+      <a href="?demo=stickers-parity" data-demo="stickers-parity">
+        <strong>Stickers Ratio Grid (Flexbox)</strong>
+        <span>Multi-row Flexbox ratios snapped via cumulative round.ToGrid(step=1) with zero 1-cell seams and ┬┼┴ junctions.</span>
+      </a>
+    </nav>
+    <section class="demo" aria-label="Live terminal example">
+      <div class="toolbar">
+        <h1 id="title">Trading Dashboard (CSS Grid)</h1>
+        <span><a id="source" href="https://github.com/NimbleTerminal/ntlayout/tree/main/examples/trading-dashboard">Example source ↗</a> · <a id="restart" href="?demo=trading-dashboard">Restart ↻</a></span>
+      </div>
+      <div id="controls" role="group" aria-label="Terminal controls"></div>
+      <div class="terminal-frame"><div id="terminal"></div></div>
+      <p id="status" role="status">Starting terminal…</p>
+      <p id="help">Click the terminal to focus. t: Tick · w: $sidebar width · b: Border style · m: Merge junctions · q: quit.</p>
+    </section>
+  </main>
+  <footer>
+    <span>Powered by <a href="https://github.com/NimbleTerminal/booba">booba</a> and <a href="https://github.com/NimbleTerminal/ntwebterm">ntwebterm</a>. <a href="LICENSE">Code license</a> · <a href="THIRD_PARTY_NOTICES.md">Dependency licenses</a></span>
+    <span class="credit">Made with ❤️🤖🔥 by <a href="https://nimbleterminal.dev">Nimble Terminal</a></span>
+  </footer>
+  <script src="wasm_exec.js"></script>
+  <script type="module" src="site.js"></script>
+</body>
+</html>

@@ -1,0 +1,97 @@
+{
+  "fixture": "03_grid_spanning_flexible",
+  "root": {
+    "id": "root",
+    "x": 0,
+    "y": 0,
+    "width": 320,
+    "height": 72,
+    "client_width": 320,
+    "client_height": 72,
+    "scroll_width": 320,
+    "scroll_height": 72,
+    "padding": {
+      "top": 0,
+      "right": 0,
+      "bottom": 0,
+      "left": 0
+    },
+    "border": {
+      "top": 0,
+      "right": 0,
+      "bottom": 0,
+      "left": 0
+    },
+    "children": [
+      {
+        "id": "span_intrinsic",
+        "x": 0,
+        "y": 0,
+        "width": 110,
+        "height": 30,
+        "client_width": 110,
+        "client_height": 30,
+        "scroll_width": 110,
+        "scroll_height": 30,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "span_flex",
+        "x": 120,
+        "y": 0,
+        "width": 200,
+        "height": 24,
+        "client_width": 200,
+        "client_height": 24,
+        "scroll_width": 200,
+        "scroll_height": 24,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "span_all",
+        "x": 0,
+        "y": 40,
+        "width": 320,
+        "height": 32,
+        "client_width": 320,
+        "client_height": 32,
+        "scroll_width": 320,
+        "scroll_height": 32,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      }
+    ]
+  }
+}

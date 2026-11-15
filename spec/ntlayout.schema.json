@@ -1,0 +1,341 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nimbleterminal.dev/ntlayout/v1/ntlayout.schema.json",
+  "title": "ntlayout Specification v1",
+  "description": "Declarative 2D CSS Grid, Flexbox, and Block layout specification for NimbleTerminal surfaces.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ntlayout", "root"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema URI."
+    },
+    "ntlayout": {
+      "const": "1",
+      "description": "Specification version string."
+    },
+    "id": {
+      "$ref": "#/$defs/ident"
+    },
+    "vars": {
+      "type": "object",
+      "description": "Named track or length variables keyed by '$<ident>'.",
+      "propertyNames": {
+        "pattern": "^\\$[A-Za-z_][A-Za-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "root": {
+      "$ref": "#/$defs/node"
+    }
+  },
+  "$defs": {
+    "ident": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+$"
+    },
+    "slotName": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_./:-]+$"
+    },
+    "length": {
+      "oneOf": [
+        { "type": "number" },
+        {
+          "type": "string",
+          "pattern": "^(\\s*)([+-]?(\\d+(\\.\\d+)?|\\.\\d+)(ch|row|px|m)?|\\$[A-Za-z_][A-Za-z0-9_-]*)(\\s*)$"
+        }
+      ]
+    },
+    "nonNegLength": {
+      "oneOf": [
+        { "type": "number", "minimum": 0 },
+        {
+          "type": "string",
+          "pattern": "^(\\s*)(\\+?(\\d+(\\.\\d+)?|\\.\\d+)(ch|row|px|m)?|\\$[A-Za-z_][A-Za-z0-9_-]*)(\\s*)$"
+        }
+      ]
+    },
+    "nonNegLengthPercent": {
+      "oneOf": [
+        { "type": "number", "minimum": 0 },
+        {
+          "type": "string",
+          "pattern": "^(\\s*)(\\+?(\\d+(\\.\\d+)?|\\.\\d+)(%|ch|row|px|m)?|\\$[A-Za-z_][A-Za-z0-9_-]*)(\\s*)$"
+        }
+      ]
+    },
+    "dimension": {
+      "oneOf": [
+        { "type": "number" },
+        {
+          "type": "string",
+          "pattern": "^(\\s*)(auto|([+-]?(\\d+(\\.\\d+)?|\\.\\d+)(%|ch|row|px|m)?)|\\$[A-Za-z_][A-Za-z0-9_-]*)(\\s*)$"
+        }
+      ]
+    },
+    "maxDimension": {
+      "oneOf": [
+        { "type": "number", "minimum": 0 },
+        {
+          "type": "string",
+          "pattern": "^(\\s*)(auto|none|(\\+?(\\d+(\\.\\d+)?|\\.\\d+)(%|ch|row|px|m)?)|\\$[A-Za-z_][A-Za-z0-9_-]*)(\\s*)$"
+        }
+      ]
+    },
+    "flexBasis": {
+      "oneOf": [
+        { "type": "number", "minimum": 0 },
+        {
+          "type": "string",
+          "pattern": "^(\\s*)(auto|content|(\\+?(\\d+(\\.\\d+)?|\\.\\d+)(%|ch|row|px|m)?)|\\$[A-Za-z_][A-Za-z0-9_-]*)(\\s*)$"
+        }
+      ]
+    },
+    "aspectRatio": {
+      "oneOf": [
+        { "type": "number", "exclusiveMinimum": 0 },
+        {
+          "type": "string",
+          "pattern": "^\\s*\\+?(\\d+(\\.\\d+)?|\\.\\d+)(\\s*/\\s*\\+?(\\d+(\\.\\d+)?|\\.\\d+))?\\s*$"
+        }
+      ]
+    },
+    "edgesDimension": {
+      "oneOf": [
+        { "type": "number" },
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "top": { "$ref": "#/$defs/dimension" },
+            "right": { "$ref": "#/$defs/dimension" },
+            "bottom": { "$ref": "#/$defs/dimension" },
+            "left": { "$ref": "#/$defs/dimension" }
+          }
+        }
+      ]
+    },
+    "edgesPadding": {
+      "oneOf": [
+        { "type": "number", "minimum": 0 },
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "top": { "$ref": "#/$defs/nonNegLengthPercent" },
+            "right": { "$ref": "#/$defs/nonNegLengthPercent" },
+            "bottom": { "$ref": "#/$defs/nonNegLengthPercent" },
+            "left": { "$ref": "#/$defs/nonNegLengthPercent" }
+          }
+        }
+      ]
+    },
+    "edgesBorder": {
+      "oneOf": [
+        { "type": "number", "minimum": 0 },
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "top": { "$ref": "#/$defs/nonNegLength" },
+            "right": { "$ref": "#/$defs/nonNegLength" },
+            "bottom": { "$ref": "#/$defs/nonNegLength" },
+            "left": { "$ref": "#/$defs/nonNegLength" }
+          }
+        }
+      ]
+    },
+    "overflowKeyword": {
+      "type": "string",
+      "enum": ["visible", "clip", "scroll"]
+    },
+    "overflow": {
+      "oneOf": [
+        { "$ref": "#/$defs/overflowKeyword" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "x": { "$ref": "#/$defs/overflowKeyword" },
+            "y": { "$ref": "#/$defs/overflowKeyword" }
+          }
+        }
+      ]
+    },
+    "gap": {
+      "oneOf": [
+        { "type": "number", "minimum": 0 },
+        { "type": "string", "minLength": 1 }
+      ]
+    },
+    "contentAlignment": {
+      "type": "string",
+      "enum": [
+        "normal",
+        "start",
+        "end",
+        "flex-start",
+        "flex-end",
+        "center",
+        "stretch",
+        "space-between",
+        "space-around",
+        "space-evenly"
+      ]
+    },
+    "itemAlignment": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "start",
+        "end",
+        "flex-start",
+        "flex-end",
+        "center",
+        "stretch",
+        "baseline"
+      ]
+    },
+    "when": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "min-width": { "$ref": "#/$defs/nonNegLength" },
+        "max-width": { "$ref": "#/$defs/nonNegLength" },
+        "min-height": { "$ref": "#/$defs/nonNegLength" },
+        "max-height": { "$ref": "#/$defs/nonNegLength" }
+      }
+    },
+    "styleProperties": {
+      "type": "object",
+      "properties": {
+        "display": {
+          "type": "string",
+          "enum": ["grid", "flex", "block", "none", "volumetric"]
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["inherit", "ltr", "rtl"]
+        },
+        "box-sizing": {
+          "type": "string",
+          "enum": ["border-box", "content-box"]
+        },
+        "position": {
+          "type": "string",
+          "enum": ["relative", "absolute"]
+        },
+        "inset": { "$ref": "#/$defs/edgesDimension" },
+        "width": { "$ref": "#/$defs/dimension" },
+        "height": { "$ref": "#/$defs/dimension" },
+        "min-width": { "$ref": "#/$defs/dimension" },
+        "min-height": { "$ref": "#/$defs/dimension" },
+        "max-width": { "$ref": "#/$defs/maxDimension" },
+        "max-height": { "$ref": "#/$defs/maxDimension" },
+        "aspect-ratio": { "$ref": "#/$defs/aspectRatio" },
+        "padding": { "$ref": "#/$defs/edgesPadding" },
+        "border": { "$ref": "#/$defs/edgesBorder" },
+        "margin": { "$ref": "#/$defs/edgesDimension" },
+        "overflow": { "$ref": "#/$defs/overflow" },
+        "scrollbar-width": { "$ref": "#/$defs/nonNegLength" },
+        "columns": { "type": "string" },
+        "rows": { "type": "string" },
+        "grid-template-columns": { "type": "string" },
+        "grid-template-rows": { "type": "string" },
+        "grid-template-areas": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "auto-columns": { "type": "string", "minLength": 1 },
+        "auto-rows": { "type": "string", "minLength": 1 },
+        "auto-flow": {
+          "type": "string",
+          "enum": ["row", "column", "row dense", "column dense"]
+        },
+        "gap": { "$ref": "#/$defs/gap" },
+        "row-gap": { "$ref": "#/$defs/nonNegLengthPercent" },
+        "column-gap": { "$ref": "#/$defs/nonNegLengthPercent" },
+        "grid-area": { "type": "string", "minLength": 1 },
+        "grid-row": { "type": "string", "minLength": 1 },
+        "grid-column": { "type": "string", "minLength": 1 },
+        "flex-direction": {
+          "type": "string",
+          "enum": ["row", "column", "row-reverse", "column-reverse"]
+        },
+        "flex-wrap": {
+          "type": "string",
+          "enum": ["nowrap", "wrap", "wrap-reverse"]
+        },
+        "flex-grow": { "type": "number", "minimum": 0 },
+        "flex-shrink": { "type": "number", "minimum": 0 },
+        "flex-basis": { "$ref": "#/$defs/flexBasis" },
+        "order": { "type": "integer" },
+        "justify-content": { "$ref": "#/$defs/contentAlignment" },
+        "align-content": { "$ref": "#/$defs/contentAlignment" },
+        "justify-items": { "$ref": "#/$defs/itemAlignment" },
+        "align-items": { "$ref": "#/$defs/itemAlignment" },
+        "justify-self": { "$ref": "#/$defs/itemAlignment" },
+        "align-self": { "$ref": "#/$defs/itemAlignment" }
+      }
+    },
+    "breakpoint": {
+      "allOf": [
+        { "$ref": "#/$defs/styleProperties" },
+        {
+          "type": "object",
+          "required": ["when"],
+          "properties": {
+            "when": { "$ref": "#/$defs/when" }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "node": {
+      "allOf": [
+        { "$ref": "#/$defs/styleProperties" },
+        {
+          "type": "object",
+          "properties": {
+            "id": { "$ref": "#/$defs/ident" },
+            "slot": { "$ref": "#/$defs/slotName" },
+            "breakpoints": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/breakpoint" }
+            },
+            "children": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/node" }
+            }
+          },
+          "not": {
+            "required": ["slot", "children"],
+            "properties": {
+              "slot": { "minLength": 1 },
+              "children": { "minItems": 1 }
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

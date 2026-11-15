@@ -1,0 +1,74 @@
+{
+  "fixture": "02_grid_fr_min_content",
+  "root": {
+    "id": "root",
+    "x": 0,
+    "y": 0,
+    "width": 200,
+    "height": 24,
+    "client_width": 200,
+    "client_height": 24,
+    "scroll_width": 200,
+    "scroll_height": 24,
+    "padding": {
+      "top": 0,
+      "right": 0,
+      "bottom": 0,
+      "left": 0
+    },
+    "border": {
+      "top": 0,
+      "right": 0,
+      "bottom": 0,
+      "left": 0
+    },
+    "children": [
+      {
+        "id": "wide_min",
+        "x": 0,
+        "y": 0,
+        "width": 90,
+        "height": 24,
+        "client_width": 90,
+        "client_height": 24,
+        "scroll_width": 90,
+        "scroll_height": 24,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "flex_peer",
+        "x": 100,
+        "y": 0,
+        "width": 100,
+        "height": 24,
+        "client_width": 100,
+        "client_height": 24,
+        "scroll_width": 100,
+        "scroll_height": 24,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      }
+    ]
+  }
+}

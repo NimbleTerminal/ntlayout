@@ -1,0 +1,170 @@
+{
+  "fixture": "06_grid_auto_fill_fit",
+  "root": {
+    "id": "root",
+    "x": 0,
+    "y": 0,
+    "width": 260,
+    "height": 80,
+    "client_width": 260,
+    "client_height": 80,
+    "scroll_width": 260,
+    "scroll_height": 80,
+    "padding": {
+      "top": 0,
+      "right": 0,
+      "bottom": 0,
+      "left": 0
+    },
+    "border": {
+      "top": 0,
+      "right": 0,
+      "bottom": 0,
+      "left": 0
+    },
+    "children": [
+      {
+        "id": "fill_grid",
+        "x": 0,
+        "y": 0,
+        "width": 260,
+        "height": 40,
+        "client_width": 260,
+        "client_height": 40,
+        "scroll_width": 260,
+        "scroll_height": 40,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "children": [
+          {
+            "id": "f1",
+            "x": 0,
+            "y": 0,
+            "width": 50,
+            "height": 40,
+            "client_width": 50,
+            "client_height": 40,
+            "scroll_width": 50,
+            "scroll_height": 40,
+            "padding": {
+              "top": 0,
+              "right": 0,
+              "bottom": 0,
+              "left": 0
+            },
+            "border": {
+              "top": 0,
+              "right": 0,
+              "bottom": 0,
+              "left": 0
+            }
+          },
+          {
+            "id": "f2",
+            "x": 60,
+            "y": 0,
+            "width": 50,
+            "height": 40,
+            "client_width": 50,
+            "client_height": 40,
+            "scroll_width": 50,
+            "scroll_height": 40,
+            "padding": {
+              "top": 0,
+              "right": 0,
+              "bottom": 0,
+              "left": 0
+            },
+            "border": {
+              "top": 0,
+              "right": 0,
+              "bottom": 0,
+              "left": 0
+            }
+          }
+        ]
+      },
+      {
+        "id": "fit_grid",
+        "x": 0,
+        "y": 40,
+        "width": 260,
+        "height": 40,
+        "client_width": 260,
+        "client_height": 40,
+        "scroll_width": 260,
+        "scroll_height": 40,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "children": [
+          {
+            "id": "t1",
+            "x": 0,
+            "y": 0,
+            "width": 125,
+            "height": 40,
+            "client_width": 125,
+            "client_height": 40,
+            "scroll_width": 125,
+            "scroll_height": 40,
+            "padding": {
+              "top": 0,
+              "right": 0,
+              "bottom": 0,
+              "left": 0
+            },
+            "border": {
+              "top": 0,
+              "right": 0,
+              "bottom": 0,
+              "left": 0
+            }
+          },
+          {
+            "id": "t2",
+            "x": 135,
+            "y": 0,
+            "width": 125,
+            "height": 40,
+            "client_width": 125,
+            "client_height": 40,
+            "scroll_width": 125,
+            "scroll_height": 40,
+            "padding": {
+              "top": 0,
+              "right": 0,
+              "bottom": 0,
+              "left": 0
+            },
+            "border": {
+              "top": 0,
+              "right": 0,
+              "bottom": 0,
+              "left": 0
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

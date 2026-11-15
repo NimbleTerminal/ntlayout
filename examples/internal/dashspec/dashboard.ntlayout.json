@@ -1,0 +1,95 @@
+{
+  "ntlayout": "1",
+  "id": "trading-dashboard",
+  "vars": {
+    "$sidebar": "24ch",
+    "$book-col": "28ch"
+  },
+  "root": {
+    "id": "cockpit",
+    "display": "grid",
+    "width": "100%",
+    "height": "100%",
+    "columns": "$sidebar 2fr $book-col",
+    "rows": "3row 2fr 1fr 1row",
+    "grid-template-areas": [
+      "header header header",
+      "watchlist price-chart orderbook",
+      "watchlist depth positions",
+      "statusbar statusbar statusbar"
+    ],
+    "breakpoints": [
+      {
+        "when": { "max-width": "88ch" },
+        "columns": "1fr 1fr",
+        "rows": "3row 2fr 1fr 1row",
+        "grid-template-areas": [
+          "header header",
+          "price-chart orderbook",
+          "depth positions",
+          "statusbar statusbar"
+        ]
+      }
+    ],
+    "children": [
+      {
+        "id": "header",
+        "slot": "header",
+        "grid-area": "header",
+        "border": "1ch",
+        "padding": "0 1ch",
+        "overflow": { "x": "clip", "y": "clip" }
+      },
+      {
+        "id": "watchlist",
+        "slot": "watchlist",
+        "grid-area": "watchlist",
+        "border": "1ch",
+        "padding": "0 1ch",
+        "overflow": { "x": "clip", "y": "clip" },
+        "breakpoints": [
+          { "when": { "max-width": "88ch" }, "display": "none" }
+        ]
+      },
+      {
+        "id": "price-chart",
+        "slot": "price-chart",
+        "grid-area": "price-chart",
+        "border": "1ch",
+        "padding": "0 1ch",
+        "overflow": { "x": "clip", "y": "clip" }
+      },
+      {
+        "id": "orderbook",
+        "slot": "orderbook",
+        "grid-area": "orderbook",
+        "border": "1ch",
+        "padding": "0 1ch",
+        "overflow": { "x": "clip", "y": "clip" }
+      },
+      {
+        "id": "depth",
+        "slot": "depth",
+        "grid-area": "depth",
+        "border": "1ch",
+        "padding": "0 1ch",
+        "overflow": { "x": "clip", "y": "clip" }
+      },
+      {
+        "id": "positions",
+        "slot": "positions",
+        "grid-area": "positions",
+        "border": "1ch",
+        "padding": "0 1ch",
+        "overflow": { "x": "clip", "y": "clip" }
+      },
+      {
+        "id": "statusbar",
+        "slot": "statusbar",
+        "grid-area": "statusbar",
+        "padding": "0 1ch",
+        "overflow": { "x": "clip", "y": "clip" }
+      }
+    ]
+  }
+}

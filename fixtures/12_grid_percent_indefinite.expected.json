@@ -1,0 +1,74 @@
+{
+  "fixture": "12_grid_percent_indefinite",
+  "root": {
+    "id": "root",
+    "x": 0,
+    "y": 0,
+    "width": 170,
+    "height": 30,
+    "client_width": 170,
+    "client_height": 30,
+    "scroll_width": 170,
+    "scroll_height": 30,
+    "padding": {
+      "top": 5,
+      "right": 5,
+      "bottom": 5,
+      "left": 5
+    },
+    "border": {
+      "top": 0,
+      "right": 0,
+      "bottom": 0,
+      "left": 0
+    },
+    "children": [
+      {
+        "id": "p1",
+        "x": 5,
+        "y": 5,
+        "width": 32,
+        "height": 20,
+        "client_width": 32,
+        "client_height": 20,
+        "scroll_width": 60,
+        "scroll_height": 20,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      {
+        "id": "p2",
+        "x": 47,
+        "y": 5,
+        "width": 118,
+        "height": 20,
+        "client_width": 118,
+        "client_height": 20,
+        "scroll_width": 118,
+        "scroll_height": 20,
+        "padding": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "border": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      }
+    ]
+  }
+}
