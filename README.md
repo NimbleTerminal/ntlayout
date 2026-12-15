@@ -155,7 +155,7 @@ ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
 | `nimbleterminal.dev/ntlayout` | Zero-dependency CSS Grid Level 1, Flexbox Level 1, Block, and `PositionAbsolute` solver, `ArenaTree`, 9-slot measurement cache, incremental `MarkDirty`, and CSS shorthand grammars. |
 | `nimbleterminal.dev/ntlayout/round` | Zero-dependency cumulative discrete grid snapper (`round.ToGrid`) preserving `Unrounded` geometry across repeated cell or DPR snaps. |
 | `nimbleterminal.dev/ntlayout/spec` | Declarative `"ntlayout": "1"` JSON/YAML codecs, Draft 2020-12 JSON Schema, static `$vars`, viewport `breakpoints`, and fluent `NodeBuilder`. |
-| `nimbleterminal.dev/ntlayout/term` | Bubble Tea v2 `Container`, Lip Gloss v2 slot composition, collapsed Unicode box-drawing junctions (`┬┼┴`), ANSI/CJK/Kitty APC-safe clipping, and cell hit-testing. |
+| `nimbleterminal.dev/ntlayout/term` | Bubble Tea v2 `Container`, interactive border-edge and gutter mouse `Splitter`s, Lip Gloss v2 slot composition, collapsed Unicode box-drawing junctions (`┬┼┴`), ANSI/CJK/Kitty APC-safe clipping, and cell hit-testing. |
 | `nimbleterminal.dev/ntlayout/px` | Logical-to-device-pixel DPR snapping (`px.Solve`), border/background RGBA rendering (`px.Render`), and [`nttypeset`](https://github.com/NimbleTerminal/nttypeset) + [`ntfonts`](https://github.com/NimbleTerminal/ntfonts) leaf text layout (standard Go `native`/`js/wasm`/`wasip1` and TinyGo `wasip1`; not TinyGo `-target=wasm` due to `ntconfine`'s `os.SameFile`). |
 | `nimbleterminal.dev/ntlayout/spatial` | Zero-dependency 2D-to-3D `Plane`, `Cylinder`, and `Billboard` quad projection (`spatial.ProjectSlots`, column-major `Mat4` matching `nt3d/math`). |
 
@@ -172,14 +172,24 @@ within `0.01` float tolerance (`TestChromeConformance`):
 | Units | Viewport/font-relative (`em`, `rem`, `vw`, `pt`) | Explicit unit hints (`ch`, `row`, `px`, `m`, `%`, `fr`, unitless) | Fails closed with `*ntlayout.UnitError` when a surface backend has no scale for a unit (`DECISIONS.md` D7). |
 | Writing mode | `ltr` / `rtl` / vertical | `ltr` in v1 (`Style.Direction` reserved for `rtl`) | Preserves forward-compatible logical alignment enums (`DECISIONS.md` D9). |
 
-## Benchmarks (Apple M5 Max, `darwin/arm64`, Go 1.26)
+## Benchmarks (Apple M5 Max, `darwin/arm64`, Go 1.27)
 
-| Benchmark | Workload | Time / op | Bytes / op | Allocs / op |
+Run `task bench` to measure packages across native Go (`gc`), Go WebAssembly (`gc-js`, `gc-wasip1`), and TinyGo WebAssembly (`tinygo-js` on all packages except `./px`, and `tinygo-wasip1` on all six packages), writing side-by-side `benchstat` comparisons to `dist/bench/toolchains.txt` (and `dist/bench/since-base-*.txt` when `BASE=path/to/prev` is supplied).
+
+| Package / Benchmark | Workload | Time / op | Bytes / op | Allocs / op |
 | --- | --- | ---: | ---: | ---: |
-| `BenchmarkDashboard200Full` | ~209-node mixed Grid + Flex dashboard (cold scratch) | `1.69 ms` | `3.94 MB` | `8,780` |
-| `BenchmarkDashboard200Resize` | ~209-node dashboard viewport width toggle (warm cache) | `556.7 µs` | `1.44 MB` | `3,219` |
-| `BenchmarkDashboard200IncrementalLeaf` | Single leaf `MarkDirty` + relayout | `164.5 µs` | `433.6 KB` | `947` |
-| `BenchmarkLargeMixedTree10k` | 10,051-node mixed Grid + Flex + Leaf stress tree (cold) | `95.8 ms` | `352.8 MB` | `413,250` |
+| `ntlayout` · `Dashboard200Full` | ~209-node mixed Grid + Flex dashboard (cold scratch) | `1.92 ms` | `3.76 MiB` | `8,780` |
+| `ntlayout` · `Dashboard200Resize` | ~209-node dashboard viewport width toggle (warm cache) | `587.2 µs` | `1.37 MiB` | `3,219` |
+| `ntlayout` · `Dashboard200IncrementalLeaf` | Single leaf `MarkDirty` + relayout | `174.0 µs` | `423.5 KiB` | `947` |
+| `ntlayout` · `GridAutoFillCards` | 64-card `repeat(auto-fill, minmax(18ch, 1fr))` grid | `48.9 µs` | `102.5 KiB` | `49` |
+| `ntlayout` · `LargeMixedTree10k` | 10,051-node mixed Grid + Flex stress tree (cold) | `99.7 ms` | `336.4 MiB` | `413,200` |
+| `round` · `ToGridDashboard200/cell` | Cumulative 1-cell grid snap on ~209-node dashboard | `3.41 µs` | `0 B` | `0` |
+| `round` · `ToGrid10k` | Cumulative 1-cell grid snap on 10,051-node tree | `190.6 µs` | `0 B` | `0` |
+| `spec` · `ParseJSON` / `EvaluateBreakpoints` | Schema + semantic parse (`63.7 MiB/s`) / live breakpoint flip | `41.3 µs` / `3.80 µs` | `49.6 KiB` / `12.6 KiB` | `573` / `62` |
+| `term` · `TermSolve` / `ContainerSplitterDrag` | 16-pane `160×48` solve / interactive `$var` splitter drag | `10.9 µs` / `22.1 µs` | `39.1 KiB` / `51.8 KiB` | `63` / `233` |
+| `term` · `RenderMergedBorders` | 16-pane `160×48` merged rounded borders + ANSI/CJK + highlights | `809.1 µs` | `1.14 MiB` | `3,770` |
+| `px` · `PxSolve` / `PxRenderBoxes` | 16-pane HiDPI DPR=2 solve / `1280×720` RGBA composite | `12.9 µs` / `202.3 µs` | `38.2 KiB` / `3.52 MiB` | `59` / `35` |
+| `spatial` · `ProjectSlots/Cylinder` | 64-panel 2D-to-3D curved cylinder projection (`Mat4` + tex size) | `8.98 µs` | `23.8 KiB` | `7` |
 
 ## Examples
 
@@ -207,7 +217,7 @@ Run `task ci` before submitting changes. It checks Go formatting, module
 tidiness, dependency checksums, `golangci-lint`, `go vet`, race-enabled unit
 tests, `GOOS=js GOARCH=wasm` builds and Node execution tests, headless browser
 demo smoke checks across all four demos, third-party notices, bounded fuzzing
-across all nine fuzz targets, and TinyGo WebAssembly tests and 4-demo browser
+across all eleven fuzz targets, and TinyGo WebAssembly tests and 4-demo browser
 builds (`task check-tinygo`, when a TinyGo release of 0.45.0 or newer is
 installed; older releases and development builds fail `task tinygo-version`).
 It requires Go 1.26.8+, a C compiler for the race detector,
@@ -217,9 +227,9 @@ It requires Go 1.26.8+, a C compiler for the race detector,
 task check                   # vet, -race tests, js/wasm tests, site smoke checks & notices
 task check-tinygo            # TinyGo >= 0.45.0 WASM/WASI tests & 4-demo browser smoke checks
 task build-wasm-site-tinygo  # build TinyGo (-gc=boehm) showcase into dist/web-tiny/
-task bench                   # compare solver benchmarks across Go and TinyGo toolchains
+task bench                   # compare cross-package benchmarks across Go & TinyGo with benchstat
 task lint                    # golangci-lint across library and examples
-task fuzz                    # 9 fuzz targets, 2s each (override with DURATION=30s)
+task fuzz                    # 11 fuzz targets, 2s each (override with DURATION=30s)
 task ci                      # full CI preflight matching GitHub Actions
 ```
 

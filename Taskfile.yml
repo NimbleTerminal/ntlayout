@@ -19,7 +19,23 @@ vars:
   TINYGO_MIN: 0.45.0
   TINYGO_GOTOOLCHAIN: '{{.TINYGO_GOTOOLCHAIN | default "go1.26.8"}}'
   TINYGO_WASM_FLAGS: -target wasm -no-debug -gc=boehm -stack-size=256KB
+  # Every fuzz target, as package:Function; `task fuzz` runs each briefly, and
+  # the NimbleTerminal fuzzing fleet (fuzz.nimbleterminal.com) runs them continuously.
+  FUZZ_TARGETS: >-
+    .:FuzzLayoutInvariants
+    .:FuzzStyleGrammars
+    round:FuzzRoundToGrid
+    spec:FuzzSpecRoundTrip
+    spec:FuzzParseJSON
+    spec:FuzzParseYAML
+    term:FuzzTermSolveAndBorders
+    term:FuzzTermSplitters
+    px:FuzzPxSolveAndRender
+    px:FuzzPxTypesetSlot
+    spatial:FuzzSpatialProject
+  BENCH_PKGS: . ./round ./spec ./term ./px ./spatial
   BENCH_TOOLCHAINS: gc gc-js gc-wasip1 tinygo-js tinygo-wasip1
+  BENCHSTAT: go run golang.org/x/perf/cmd/benchstat@v0.0.0-20261009192801-be2c69fb417e
   TINYGO_CHECK: |
     tinygo_version=$(tinygo version 2>/dev/null | awk '{print $3}')
     case "$tinygo_version" in
@@ -310,14 +326,16 @@ tasks:
         fi
 
   bench:
-    desc: Run solver benchmarks across Go and TinyGo toolchains into dist/bench/ (vars BENCH, TOOLCHAINS, COUNT, BENCHTIME)
+    desc: Run benchmarks across Go and TinyGo toolchains into dist/bench/ and compare with benchstat (vars BENCH, PKGS, TOOLCHAINS, COUNT, BENCHTIME, OUT, BASE)
     silent: true
     vars:
       BENCH: '{{.BENCH | default "."}}'
+      PKGS: '{{.PKGS | default .BENCH_PKGS}}'
       TOOLCHAINS: '{{.TOOLCHAINS | default .BENCH_TOOLCHAINS}}'
-      COUNT: '{{.COUNT | default "3"}}'
+      COUNT: '{{.COUNT | default "6"}}'
       BENCHTIME: '{{.BENCHTIME | default "500ms"}}'
       OUT: '{{.OUT | default "dist/bench"}}'
+      BASE: '{{.BASE | default ""}}'
     cmds:
       - |
         set -eu
@@ -325,6 +343,8 @@ tasks:
         out="$root/{{.OUT}}"
         mkdir -p "$out"
         export PATH="$(go env GOROOT)/lib/wasm:$PATH"
+        bench='{{.BENCH}}'
+        done=""
         for tc in {{.TOOLCHAINS}}; do
           case $tc in
             gc) need=go ;;
@@ -342,15 +362,63 @@ tasks:
               task tinygo-version
               ;;
           esac
-          echo "bench: running $tc -> {{.OUT}}/$tc.txt"
-          case $tc in
-            gc) go test -mod=readonly -run '^$' -bench '{{.BENCH}}' -benchmem -count {{.COUNT}} -benchtime {{.BENCHTIME}} . ;;
-            gc-js) GOOS=js GOARCH=wasm go test -mod=readonly -run '^$' -bench '{{.BENCH}}' -benchmem -count {{.COUNT}} -benchtime {{.BENCHTIME}} . ;;
-            gc-wasip1) GOOS=wasip1 GOARCH=wasm go test -mod=readonly -run '^$' -bench '{{.BENCH}}' -benchmem -count {{.COUNT}} -benchtime {{.BENCHTIME}} . ;;
-            tinygo-js) GOTOOLCHAIN='{{.TINYGO_GOTOOLCHAIN}}' tinygo test -target=wasm -gc=boehm -stack-size=256KB -run '^$' -bench '{{.BENCH}}' -benchmem -count {{.COUNT}} -benchtime {{.BENCHTIME}} . ;;
-            tinygo-wasip1) GOTOOLCHAIN='{{.TINYGO_GOTOOLCHAIN}}' tinygo test -target=wasip1 -gc=boehm -stack-size=256KB -run '^$' -bench '{{.BENCH}}' -benchmem -count {{.COUNT}} -benchtime {{.BENCHTIME}} . ;;
-          esac | tee "$out/$tc.txt"
+          : > "$out/$tc.txt"
+          : > "$out/$tc.log"
+          for spec in {{.PKGS}}; do
+            case $spec in
+              *:*) dir=${spec%%:*}; pkg=${spec#*:} ;;
+              *) dir=.; pkg=$spec ;;
+            esac
+            echo "bench: $tc $spec"
+            status=0
+            case $tc in
+              gc) (cd "$root/$dir" && go test -mod=readonly -run '^$' -bench "$bench" -benchmem -count {{.COUNT}} -benchtime {{.BENCHTIME}} "$pkg") ;;
+              gc-js) (cd "$root/$dir" && GOOS=js GOARCH=wasm go test -mod=readonly -run '^$' -bench "$bench" -benchmem -count {{.COUNT}} -benchtime {{.BENCHTIME}} "$pkg") ;;
+              gc-wasip1) (cd "$root/$dir" && GOOS=wasip1 GOARCH=wasm go test -mod=readonly -run '^$' -bench "$bench" -benchmem -count {{.COUNT}} -benchtime {{.BENCHTIME}} "$pkg") ;;
+              tinygo-js) (cd "$root/$dir" && GOTOOLCHAIN='{{.TINYGO_GOTOOLCHAIN}}' tinygo test -target=wasm -gc=boehm -stack-size=256KB -run '^$' -bench "$bench" -benchmem -count {{.COUNT}} -benchtime {{.BENCHTIME}} "$pkg") ;;
+              tinygo-wasip1) (cd "$root/$dir" && GOTOOLCHAIN='{{.TINYGO_GOTOOLCHAIN}}' tinygo test -target=wasip1 -gc=boehm -stack-size=256KB -run '^$' -bench "$bench" -benchmem -count {{.COUNT}} -benchtime {{.BENCHTIME}} "$pkg") ;;
+            esac > "$out/.out" 2> "$out/.err" || status=$?
+            if [ "$status" -eq 0 ]; then
+              cat "$out/.out" >> "$out/$tc.txt"
+              if [ -s "$out/.err" ]; then
+                { echo "=== $spec (stderr)"; cat "$out/.err"; } >> "$out/$tc.log"
+              fi
+            else
+              # A package a toolchain cannot build or run (e.g. ./px on tinygo-js) is logged and skipped.
+              echo "bench: $tc could not run $spec; see {{.OUT}}/$tc.log"
+              { echo "=== $spec"; cat "$out/.out" "$out/.err"; } >> "$out/$tc.log"
+            fi
+          done
+          rm -f "$out/.out" "$out/.err"
+          done="$done $tc"
         done
+        cd "$out"
+        gopath_bs="$(go env GOPATH)/bin/benchstat"
+        if command -v benchstat >/dev/null 2>&1; then
+          bs() { benchstat -ignore goos,goarch,cpu,/gomaxprocs "$@"; }
+        elif [ -x "$gopath_bs" ]; then
+          bs() { "$gopath_bs" -ignore goos,goarch,cpu,/gomaxprocs "$@"; }
+        else
+          bs() { {{.BENCHSTAT}} -ignore goos,goarch,cpu,/gomaxprocs "$@"; }
+        fi
+        files=""
+        for tc in $done; do files="$files $tc.txt"; done
+        if [ -n "$files" ]; then
+          bs $files > toolchains.txt 2>&1 || true
+          echo "bench: toolchains compared in {{.OUT}}/toolchains.txt"
+        fi
+        if [ -n '{{.BASE}}' ]; then
+          base='{{.BASE}}'
+          case $base in /*) ;; *) base="$root/$base" ;; esac
+          for tc in $done; do
+            if [ -f "$base/$tc.txt" ]; then
+              cp "$base/$tc.txt" "base-$tc.txt"
+              bs "base-$tc.txt" "$tc.txt" > "since-base-$tc.txt" 2>&1 || true
+              rm -f "base-$tc.txt"
+              echo "bench: $tc against {{.BASE}} in {{.OUT}}/since-base-$tc.txt"
+            fi
+          done
+        fi
 
   notices:
     desc: Regenerate THIRD_PARTY_NOTICES.md from library, demo, and browser runtime dependencies
@@ -365,25 +433,18 @@ tasks:
       - cmp THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md
 
   fuzz:
+    aliases: [fuzz-smoke]
     desc: 'Fuzz solver, grammars, grid rounding, specs, and surface backends, DURATION each (default 2s)'
     vars:
-      DURATION: '{{default "2s" .DURATION}}'
-      TARGETS: >-
-        .:FuzzLayoutInvariants
-        .:FuzzStyleGrammars
-        ./round:FuzzRoundToGrid
-        ./spec:FuzzSpecRoundTrip
-        ./spec:FuzzParseJSON
-        ./spec:FuzzParseYAML
-        ./term:FuzzTermSolveAndBorders
-        ./px:FuzzPxSolveAndRender
-        ./spatial:FuzzSpatialProject
+      DURATION: '{{.DURATION | default (.FUZZTIME | default "2s")}}'
+      TARGETS: '{{.TARGETS | default .FUZZ_TARGETS}}'
+      PARALLEL: '{{.PARALLEL | default "2"}}'
     env:
       CGO_ENABLED: '0'
       NTLAYOUT_FUZZ_DURATION: '{{.DURATION}}'
     cmds:
       - for: { var: TARGETS }
-        cmd: go test -mod=readonly -run='^$' -fuzz='^{{index (splitList ":" .ITEM) 1}}$' -fuzztime="$NTLAYOUT_FUZZ_DURATION" -parallel=2 {{index (splitList ":" .ITEM) 0}}
+        cmd: go test -mod=readonly -run='^$' -fuzz='^{{index (splitList ":" .ITEM) 1}}$' -fuzztime="$NTLAYOUT_FUZZ_DURATION" -parallel={{.PARALLEL}} ./{{trimPrefix "./" (index (splitList ":" .ITEM) 0)}}
 
   check:
     desc: Vet, race tests, WASM compile & Node execution gates, browser site smoke tests, and dependency notices

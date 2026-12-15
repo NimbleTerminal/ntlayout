@@ -53,18 +53,23 @@ func (v Vec3) Cross(o Vec3) Vec3 {
 
 // Len returns the Euclidean length of v.
 func (v Vec3) Len() float32 {
-	return float32(math.Sqrt(float64(v.Dot(v))))
+	dx, dy, dz := float64(v.X), float64(v.Y), float64(v.Z)
+	return float32(math.Sqrt(dx*dx + dy*dy + dz*dz))
 }
 
 // Normalize returns a unit-length vector in the direction of v, or the zero
 // vector if v has zero (or subnormal) length.
 func (v Vec3) Normalize() Vec3 {
-	l := v.Len()
-	if l <= 1e-12 {
+	dx, dy, dz := float64(v.X), float64(v.Y), float64(v.Z)
+	l := math.Sqrt(dx*dx + dy*dy + dz*dz)
+	if l <= 1e-12 || math.IsNaN(l) || math.IsInf(l, 0) {
 		return Vec3{}
 	}
-	inv := 1.0 / l
-	return Vec3{X: v.X * inv, Y: v.Y * inv, Z: v.Z * inv}
+	return Vec3{
+		X: float32(dx / l),
+		Y: float32(dy / l),
+		Z: float32(dz / l),
+	}
 }
 
 // Mat4 is a column-major 4x4 affine transformation matrix matching
@@ -85,9 +90,13 @@ func Identity() Mat4 {
 // unit quad ([-0.5, +0.5] x [-0.5, +0.5], +Z normal) into world space at pos
 // with scaled basis axes (right*scaleX, up*scaleY, normal*scaleZ).
 func BasisTransform(pos, right, up, normal Vec3, scaleX, scaleY, scaleZ float32) Mat4 {
-	sx := max(scaleX, 1e-5)
-	sy := max(scaleY, 1e-5)
-	sz := max(scaleZ, 1e-5)
+	pos = sanitizeVec3(pos)
+	right = sanitizeVec3(right)
+	up = sanitizeVec3(up)
+	normal = sanitizeVec3(normal)
+	sx := clampFinite(scaleX, 1e-5, 1e12)
+	sy := clampFinite(scaleY, 1e-5, 1e12)
+	sz := clampFinite(scaleZ, 1e-5, 1e12)
 	rx := right.Scale(sx)
 	uy := up.Scale(sy)
 	nz := normal.Scale(sz)
@@ -374,8 +383,13 @@ func buildPlacement(
 	pos, right, up, normal Vec3,
 	wMeters, hMeters, ppm float32,
 ) PanelPlacement {
-	texW := int(math.Round(float64(wMeters * ppm)))
-	texH := int(math.Round(float64(hMeters * ppm)))
+	const maxTexPixels = 1 << 30 // fits signed 32-bit int on wasm32
+	pos = sanitizeVec3(pos)
+	wMeters = clampFinite(wMeters, 0, 1e12)
+	hMeters = clampFinite(hMeters, 0, 1e12)
+	ppm = clampFinite(ppm, 1e-5, 1e9)
+	texW := clampPixelDim(math.Round(float64(wMeters)*float64(ppm)), maxTexPixels)
+	texH := clampPixelDim(math.Round(float64(hMeters)*float64(ppm)), maxTexPixels)
 	if (wMeters > 0 || rect.Size.Width > 0) && texW < 1 {
 		texW = 1
 	}
@@ -432,4 +446,24 @@ func defaultPositive(v, fallback float32) float32 {
 		return v
 	}
 	return fallback
+}
+
+func clampFinite(v, lo, hi float32) float32 {
+	if math.IsNaN(float64(v)) || v < lo {
+		return lo
+	}
+	if math.IsInf(float64(v), 1) || v > hi {
+		return hi
+	}
+	return v
+}
+
+func clampPixelDim(v float64, hi int) int {
+	if math.IsNaN(v) || v <= 0 {
+		return 0
+	}
+	if v >= float64(hi) {
+		return hi
+	}
+	return int(v)
 }
