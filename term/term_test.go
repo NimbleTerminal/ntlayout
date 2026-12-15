@@ -266,3 +266,959 @@ func TestContainerStudioShellBreakpointsSplitterAndRouting(t *testing.T) {
 		t.Fatalf("expected viewer Visible=false under <76ch breakpoint, got %+v", viewerM.lastBounds)
 	}
 }
+
+func TestUnitPolicyPreservedAcrossResizeBreakpointsAndSetVar(t *testing.T) {
+	const raw = `{
+		"ntlayout": "1",
+		"vars": { "$pad": "16px", "$w": "160px" },
+		"root": {
+			"display": "flex",
+			"width": "100%",
+			"height": "100%",
+			"padding": "16px $pad",
+			"breakpoints": [
+				{ "when": { "max-width": "320px" }, "padding": "32px $pad" }
+			],
+			"children": [
+				{
+					"id": "left",
+					"slot": "left",
+					"flex-shrink": 0,
+					"flex-basis": "$w"
+				},
+				{
+					"id": "right",
+					"slot": "right",
+					"flex-grow": 1
+				}
+			]
+		}
+	}`
+	doc, err := spec.ParseJSON([]byte(raw))
+	if err != nil {
+		t.Fatalf("ParseJSON: %v", err)
+	}
+	policy := term.UnitPolicy{CellAspect: 0.5, PxPerCol: 8, PxPerRow: 16}
+	ctr, err := term.NewContainerFromSpec(doc, policy)
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec: %v", err)
+	}
+	leftM := &slotRecorderModel{name: "L"}
+	rightM := &slotRecorderModel{name: "R"}
+	ctr.SetSlotModel("left", leftM)
+	ctr.SetSlotModel("right", rightM)
+
+	// 1. Construction (before any Resize): horizontal padding = 16px / 8 = 2 cells;
+	// vertical padding = 16px / 16 = 1 row; left width = 160px / 8 = 20 cells.
+	s0 := term.Solve(ctr.Tree(), ctr.Root(), 80, 24)
+	rootBox0, _ := s0.Box(ctr.Root())
+	if rootBox0.Content.X != 2 || rootBox0.Content.Width != 76 || rootBox0.Content.Y != 1 || rootBox0.Content.Height != 22 {
+		t.Fatalf("construction root Content = %+v, want {X:2 Y:1 Width:76 Height:22}", rootBox0.Content)
+	}
+
+	// 2. First resize (80x24 > 320px/8=40ch): horizontal padding must stay 2 cells, left width 20 cells.
+	ctr.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	rootBox1, _ := ctr.Solved().Box(ctr.Root())
+	if rootBox1.Content.X != 2 || rootBox1.Content.Width != 76 || rootBox1.Content.Y != 1 || rootBox1.Content.Height != 22 {
+		t.Fatalf("first resize root Content = %+v, want {X:2 Y:1 Width:76 Height:22}", rootBox1.Content)
+	}
+	if leftM.lastBounds.Outer.X != 2 || leftM.lastBounds.Outer.Width != 20 {
+		t.Fatalf("first resize left Outer = %+v, want X=2 Width=20", leftM.lastBounds.Outer)
+	}
+
+	// 3. Set $pad to 24px and $w to 240px: horizontal padding = 24px / 8 = 3 cells, left width = 30 cells.
+	if _, err := ctr.SetVar("$pad", "24px"); err != nil {
+		t.Fatalf("SetVar($pad=24px): %v", err)
+	}
+	if _, err := ctr.SetVar("$w", "240px"); err != nil {
+		t.Fatalf("SetVar($w=240px): %v", err)
+	}
+	rootBox2, _ := ctr.Solved().Box(ctr.Root())
+	if rootBox2.Content.X != 3 || rootBox2.Content.Width != 74 || rootBox2.Content.Y != 1 || rootBox2.Content.Height != 22 {
+		t.Fatalf("after SetVar(24px) root Content = %+v, want {X:3 Y:1 Width:74 Height:22}", rootBox2.Content)
+	}
+	if leftM.lastBounds.Outer.X != 3 || leftM.lastBounds.Outer.Width != 30 {
+		t.Fatalf("after SetVar(240px) left Outer = %+v, want X=3 Width=30", leftM.lastBounds.Outer)
+	}
+
+	// 4. Shrink to 40x24 (<= 320px / 8 = 40ch): breakpoint sets "padding": "32px $pad" ->
+	// vertical padding = 32px / 16 = 2 rows, horizontal padding = 24px / 8 = 3 cells.
+	ctr.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+	rootBox3, _ := ctr.Solved().Box(ctr.Root())
+	if rootBox3.Content.X != 3 || rootBox3.Content.Width != 34 || rootBox3.Content.Y != 2 || rootBox3.Content.Height != 20 {
+		t.Fatalf("narrow px-breakpoint root Content = %+v, want {X:3 Y:2 Width:34 Height:20}", rootBox3.Content)
+	}
+
+	// 5. DefaultUnitPolicy() must reject SetVar with unconfigured px and keep the previous variable intact.
+	defDoc, err := spec.ParseJSON([]byte(`{
+		"ntlayout": "1",
+		"vars": { "$pad": "2ch" },
+		"root": { "display": "flex", "padding": "1row $pad" }
+	}`))
+	if err != nil {
+		t.Fatalf("ParseJSON(defDoc): %v", err)
+	}
+	defCtr, err := term.NewContainerFromSpec(defDoc, term.DefaultUnitPolicy())
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec(defDoc): %v", err)
+	}
+	if _, err := defCtr.SetVar("$pad", "24px"); err == nil {
+		t.Fatal("expected *ntlayout.UnitError when setting px var under DefaultUnitPolicy")
+	} else {
+		var uerr *ntlayout.UnitError
+		if !errors.As(err, &uerr) || uerr.Unit != "px" {
+			t.Fatalf("got %T (%v), want *ntlayout.UnitError(px)", err, err)
+		}
+	}
+	if got, _ := defCtr.Tree().Var("$pad"); got != "2ch" {
+		t.Fatalf("$pad after rejected SetVar = %q, want 2ch", got)
+	}
+}
+
+func TestSetVarAtomicRollbackNewAndExistingVars(t *testing.T) {
+	t.Run("newly-introduced-invalid-var-deleted", func(t *testing.T) {
+		doc, err := spec.ParseJSON([]byte(`{
+			"ntlayout": "1",
+			"vars": { "$pad": "2ch" },
+			"root": {
+				"display": "flex",
+				"width": "100%",
+				"height": "100%",
+				"padding": "1row $pad"
+			}
+		}`))
+		if err != nil {
+			t.Fatalf("ParseJSON: %v", err)
+		}
+		ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
+		if err != nil {
+			t.Fatalf("NewContainerFromSpec: %v", err)
+		}
+		ctr.Resize(40, 10)
+
+		if _, err := ctr.SetVar("$brand_new", "12pt"); err == nil {
+			t.Fatal("expected *ntlayout.UnitError for $brand_new=12pt")
+		}
+		if _, exists := ctr.Tree().Var("$brand_new"); exists {
+			t.Fatal("expected rejected newly introduced $brand_new to be deleted from tree")
+		}
+
+		if _, err := ctr.SetVar("not_a_var", "2ch"); err == nil {
+			t.Fatal("expected *ntlayout.VarError for invalid variable name")
+		}
+		if _, exists := ctr.Tree().Var("not_a_var"); exists {
+			t.Fatal("expected rejected invalid variable name to be deleted from tree")
+		}
+
+		// Subsequent valid update must succeed cleanly.
+		if _, err := ctr.SetVar("$pad", "5ch"); err != nil {
+			t.Fatalf("subsequent valid SetVar($pad=5ch) failed: %v", err)
+		}
+		rootBox, _ := ctr.Solved().Box(ctr.Root())
+		if rootBox.Content.X != 5 || rootBox.Content.Width != 30 {
+			t.Fatalf("root Content after $pad=5ch = %+v, want X=5 Width=30", rootBox.Content)
+		}
+	})
+
+	t.Run("existing-var-rejected-mid-tree-leaves-zero-partial-updates", func(t *testing.T) {
+		negDoc, err := spec.ParseJSON([]byte(`{
+			"ntlayout": "1",
+			"vars": { "$x": "2ch" },
+			"root": {
+				"display": "flex",
+				"width": "100%",
+				"height": "100%",
+				"children": [
+					{ "id": "first", "slot": "first", "margin": "0 $x", "width": "10ch", "height": "4row" },
+					{ "id": "second", "slot": "second", "padding": "0 $x", "width": "10ch", "height": "4row" }
+				]
+			}
+		}`))
+		if err != nil {
+			t.Fatalf("ParseJSON(negDoc): %v", err)
+		}
+		ctr, err := term.NewContainerFromSpec(negDoc, term.DefaultUnitPolicy())
+		if err != nil {
+			t.Fatalf("NewContainerFromSpec: %v", err)
+		}
+		ctr.Resize(60, 10)
+		firstID, _ := ctr.NodeByID("first")
+
+		// "-3ch" is valid in vars and valid on first's margin, and fails on second's padding.
+		if _, err := ctr.SetVar("$x", "-3ch"); err == nil {
+			t.Fatal("expected error when setting negative $x referenced by padding")
+		}
+		if got, _ := ctr.Tree().Var("$x"); got != "2ch" {
+			t.Fatalf("$x after failed SetVar = %q, want 2ch", got)
+		}
+		if gotMargin := ctr.Tree().Style(firstID).Margin.Left; gotMargin != ntlayout.Ch(2) {
+			t.Fatalf("first.Margin.Left partially mutated to %+v, want 2ch", gotMargin)
+		}
+		firstBox, _ := ctr.Solved().Box(firstID)
+		if firstBox.Outer.X != 2 {
+			t.Fatalf("first.Outer.X = %d, want 2", firstBox.Outer.X)
+		}
+
+		// Also test asymmetric UnitPolicy (PxPerCol=8, PxPerRow=0) where first ("width": "$x")
+		// succeeds scaling "16px" horizontally while second ("height": "$x") rejects "16px" vertically.
+		axisDoc, err := spec.ParseJSON([]byte(`{
+			"ntlayout": "1",
+			"vars": { "$x": "4" },
+			"root": {
+				"display": "flex",
+				"width": "100%",
+				"height": "100%",
+				"children": [
+					{ "id": "first", "slot": "first", "width": "$x", "height": "4row" },
+					{ "id": "second", "slot": "second", "width": "10ch", "height": "$x" }
+				]
+			}
+		}`))
+		if err != nil {
+			t.Fatalf("ParseJSON(axisDoc): %v", err)
+		}
+		axisCtr, err := term.NewContainerFromSpec(axisDoc, term.UnitPolicy{CellAspect: 0.5, PxPerCol: 8})
+		if err != nil {
+			t.Fatalf("NewContainerFromSpec(axisDoc): %v", err)
+		}
+		axisCtr.Resize(60, 10)
+		axisFirstID, _ := axisCtr.NodeByID("first")
+
+		if _, err := axisCtr.SetVar("$x", "24px"); err == nil {
+			t.Fatal("expected *ntlayout.UnitError on vertical height=$x with PxPerRow=0")
+		}
+		if gotW := axisCtr.Tree().Style(axisFirstID).Size.Width; gotW != ntlayout.Length(4) {
+			t.Fatalf("axisFirst.Size.Width partially mutated to %+v, want 4", gotW)
+		}
+		if _, err := axisCtr.SetVar("$x", "6"); err != nil {
+			t.Fatalf("subsequent valid SetVar($x=6) failed: %v", err)
+		}
+		axisFirstBox, _ := axisCtr.Solved().Box(axisFirstID)
+		if axisFirstBox.Outer.Width != 6 {
+			t.Fatalf("axisFirst.Outer.Width = %d, want 6", axisFirstBox.Outer.Width)
+		}
+	})
+}
+
+func TestFlexBasisLiteralPxRescalesOnParentDirectionBreakpoint(t *testing.T) {
+	const raw = `{
+		"ntlayout": "1",
+		"root": {
+			"display": "flex",
+			"width": "100%",
+			"height": "100%",
+			"flex-direction": "row",
+			"breakpoints": [
+				{ "when": { "max-width": "50ch" }, "flex-direction": "column" }
+			],
+			"children": [
+				{
+					"id": "pane",
+					"slot": "pane",
+					"flex-shrink": 0,
+					"flex-basis": "160px"
+				},
+				{
+					"id": "rest",
+					"slot": "rest",
+					"flex-grow": 1
+				}
+			]
+		}
+	}`
+	doc, err := spec.ParseJSON([]byte(raw))
+	if err != nil {
+		t.Fatalf("ParseJSON: %v", err)
+	}
+	// 8x16 pixel cells: 160px = 20 columns in row mode, 10 rows in column mode.
+	ctr, err := term.NewContainerFromSpec(doc, term.UnitPolicy{CellAspect: 0.5, PxPerCol: 8, PxPerRow: 16})
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec: %v", err)
+	}
+	paneM := &slotRecorderModel{name: "P"}
+	ctr.SetSlotModel("pane", paneM)
+
+	ctr.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if paneM.lastBounds.Outer.Width != 20 || paneM.lastBounds.Outer.Height != 24 {
+		t.Fatalf("row mode pane Outer = %+v, want 20x24", paneM.lastBounds.Outer)
+	}
+
+	ctr.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+	if paneM.lastBounds.Outer.Width != 40 || paneM.lastBounds.Outer.Height != 10 {
+		t.Fatalf("column mode pane Outer = %+v, want 40x10 (160px / 16px = 10 rows)", paneM.lastBounds.Outer)
+	}
+
+	ctr.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if paneM.lastBounds.Outer.Width != 20 || paneM.lastBounds.Outer.Height != 24 {
+		t.Fatalf("restored row mode pane Outer = %+v, want 20x24", paneM.lastBounds.Outer)
+	}
+
+	serialized, err := spec.MarshalTreeJSON(ctr.Tree(), ctr.Root())
+	if err != nil {
+		t.Fatalf("MarshalTreeJSON: %v", err)
+	}
+	if !strings.Contains(string(serialized), `"flex-basis": "160px"`) {
+		t.Fatalf("expected unscaled BaseStyle 160px preserved in serialized spec, got:\n%s", serialized)
+	}
+}
+
+func TestSetVarRejectsInvalidValuesReferencedOnlyByInactiveBreakpoints(t *testing.T) {
+	const raw = `{
+		"ntlayout": "1",
+		"vars": { "$pad": "2ch" },
+		"root": {
+			"display": "flex",
+			"width": "100%",
+			"height": "100%",
+			"breakpoints": [
+				{
+					"when": { "max-width": "50ch" },
+					"flex-direction": "column",
+					"padding": "1row $pad"
+				}
+			],
+			"children": [
+				{ "id": "top", "slot": "top", "flex-grow": 1 },
+				{ "id": "bot", "slot": "bot", "flex-grow": 1 }
+			]
+		}
+	}`
+	doc, err := spec.ParseJSON([]byte(raw))
+	if err != nil {
+		t.Fatalf("ParseJSON: %v", err)
+	}
+	ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec: %v", err)
+	}
+	topM := &slotRecorderModel{name: "T"}
+	botM := &slotRecorderModel{name: "B"}
+	ctr.SetSlotModel("top", topM)
+	ctr.SetSlotModel("bot", botM)
+
+	// Reject before initial Resize (RebindVars path):
+	if _, err := ctr.SetVar("$pad", "-3ch"); err == nil {
+		t.Fatal("expected SetVar($pad=-3ch) before Resize to fail against dormant padding breakpoint")
+	}
+
+	// Wide 80x24 viewport (narrow breakpoint inactive):
+	ctr.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if topM.lastBounds.Outer.Width != 40 || botM.lastBounds.Outer.X != 40 {
+		t.Fatalf("wide layout mismatch: top=%+v bot=%+v", topM.lastBounds.Outer, botM.lastBounds.Outer)
+	}
+
+	// Reject negative padding and unconfigured px units while breakpoint is inactive:
+	if _, err := ctr.SetVar("$pad", "-3ch"); err == nil {
+		t.Fatal("expected SetVar($pad=-3ch) at 80 cols to fail against inactive padding breakpoint")
+	}
+	if _, err := ctr.SetVar("$pad", "16px"); err == nil {
+		t.Fatal("expected SetVar($pad=16px) under DefaultUnitPolicy to fail against inactive breakpoint")
+	}
+	if got, _ := ctr.Tree().Var("$pad"); got != "2ch" {
+		t.Fatalf("$pad after rejected updates = %q, want 2ch", got)
+	}
+
+	// Shrinking to 40x24 must activate the narrow column + padding layout cleanly:
+	ctr.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+	if topM.lastBounds.Outer.X != 2 || topM.lastBounds.Outer.Width != 36 || topM.lastBounds.Outer.Y != 1 {
+		t.Fatalf("narrow top bounds = %+v, want X=2 Y=1 Width=36", topM.lastBounds.Outer)
+	}
+	if botM.lastBounds.Outer.X != 2 || botM.lastBounds.Outer.Y <= topM.lastBounds.Outer.Y {
+		t.Fatalf("expected narrow column layout for bot, got top=%+v bot=%+v", topM.lastBounds.Outer, botM.lastBounds.Outer)
+	}
+
+	// Also reject horizontal-only px policy when an inactive parent breakpoint flips flex-direction to column.
+	axisDoc, err := spec.ParseJSON([]byte(`{
+		"ntlayout": "1",
+		"vars": { "$b": "4" },
+		"root": {
+			"display": "flex",
+			"width": "100%",
+			"height": "100%",
+			"breakpoints": [
+				{ "when": { "max-width": "50ch" }, "flex-direction": "column" }
+			],
+			"children": [
+				{ "id": "pane", "slot": "pane", "flex-shrink": 0, "flex-basis": "$b" },
+				{ "id": "rest", "slot": "rest", "flex-grow": 1 }
+			]
+		}
+	}`))
+	if err != nil {
+		t.Fatalf("ParseJSON(axisDoc): %v", err)
+	}
+	axisCtr, err := term.NewContainerFromSpec(axisDoc, term.UnitPolicy{CellAspect: 0.5, PxPerCol: 8})
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec(axisDoc): %v", err)
+	}
+	axisCtr.Resize(80, 24)
+	if _, err := axisCtr.SetVar("$b", "16px"); err == nil {
+		t.Fatal("expected *ntlayout.UnitError when inactive column breakpoint requires vertical PxPerRow")
+	}
+
+	// Reverse transition: vertical-only px policy (PxPerRow=16, PxPerCol=0) while the narrow
+	// column breakpoint IS active (40x24) must still reject "$b": "16px" because the base row
+	// layout requires horizontal PxPerCol, preserving restoration of the base row layout at 80x24.
+	revCtr, err := term.NewContainerFromSpec(axisDoc, term.UnitPolicy{CellAspect: 0.5, PxPerRow: 16})
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec(revCtr): %v", err)
+	}
+	revPaneM := &slotRecorderModel{name: "P"}
+	revCtr.SetSlotModel("pane", revPaneM)
+	revCtr.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+	if revPaneM.lastBounds.Outer.Height != 4 || revPaneM.lastBounds.Outer.Width != 40 {
+		t.Fatalf("active column pane Outer = %+v, want 40x4", revPaneM.lastBounds.Outer)
+	}
+	if _, err := revCtr.SetVar("$b", "16px"); err == nil {
+		t.Fatal("expected *ntlayout.UnitError when active column breakpoint lacks horizontal PxPerCol for base row layout")
+	}
+	revCtr.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if revPaneM.lastBounds.Outer.Width != 4 || revPaneM.lastBounds.Outer.Height != 24 {
+		t.Fatalf("restored base row pane Outer = %+v, want 4x24", revPaneM.lastBounds.Outer)
+	}
+}
+
+func TestRepeatedValidateAndScaleTreePreservesActiveBreakpoints(t *testing.T) {
+	const raw = `{
+		"ntlayout": "1",
+		"vars": { "$w": "160px", "$small": "80px" },
+		"root": {
+			"display": "flex",
+			"width": "100%",
+			"height": "100%",
+			"children": [
+				{
+					"id": "pane",
+					"slot": "pane",
+					"flex-shrink": 0,
+					"width": "$w",
+					"breakpoints": [
+						{ "when": { "max-width": "50ch" }, "width": "$small" }
+					]
+				},
+				{
+					"id": "rest",
+					"slot": "rest",
+					"flex-grow": 1
+				}
+			]
+		}
+	}`
+	doc, err := spec.ParseJSON([]byte(raw))
+	if err != nil {
+		t.Fatalf("ParseJSON: %v", err)
+	}
+	policy := term.UnitPolicy{CellAspect: 0.5, PxPerCol: 8, PxPerRow: 16}
+	ctr, err := term.NewContainerFromSpec(doc, policy)
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec: %v", err)
+	}
+	paneID, _ := ctr.NodeByID("pane")
+
+	// Resize to 40x24 -> narrow breakpoint ($small = 80px / 8 = 10 cells) is active.
+	ctr.Resize(40, 24)
+	b1, _ := ctr.Solved().Box(paneID)
+	if b1.Outer.Width != 10 {
+		t.Fatalf("initial narrow pane width = %d, want 10", b1.Outer.Width)
+	}
+	if got := ctr.Tree().Meta(paneID).ActiveVarRefs["width"]; got != "$small" {
+		t.Fatalf("initial ActiveVarRefs[width] = %q, want $small", got)
+	}
+
+	// Re-running ValidateAndScaleTree with the same policy must keep the 10-cell narrow
+	// breakpoint active rather than restoring base 20-cell dimensions.
+	if err := term.ValidateAndScaleTree(ctr.Tree(), ctr.Root(), policy); err != nil {
+		t.Fatalf("repeated ValidateAndScaleTree(same policy): %v", err)
+	}
+	b2, _ := term.Solve(ctr.Tree(), ctr.Root(), 40, 24).Box(paneID)
+	if b2.Outer.Width != 10 {
+		t.Fatalf("pane width after repeated ValidateAndScaleTree = %d, want 10", b2.Outer.Width)
+	}
+	if got := ctr.Tree().Meta(paneID).ActiveVarRefs["width"]; got != "$small" {
+		t.Fatalf("ActiveVarRefs[width] after repeated ValidateAndScaleTree = %q, want $small", got)
+	}
+
+	// Re-running ValidateAndScaleTree with a new policy (16px/col) must re-scale the active
+	// narrow breakpoint (80px / 16 = 5 cells) while preserving ActiveVarRefs.
+	if err := term.ValidateAndScaleTree(ctr.Tree(), ctr.Root(), term.UnitPolicy{CellAspect: 0.5, PxPerCol: 16, PxPerRow: 16}); err != nil {
+		t.Fatalf("ValidateAndScaleTree(16px/col): %v", err)
+	}
+	b3, _ := term.Solve(ctr.Tree(), ctr.Root(), 40, 24).Box(paneID)
+	if b3.Outer.Width != 5 {
+		t.Fatalf("pane width after 16px/col re-scale = %d, want 5", b3.Outer.Width)
+	}
+	if got := ctr.Tree().Meta(paneID).ActiveVarRefs["width"]; got != "$small" {
+		t.Fatalf("ActiveVarRefs[width] after 16px/col re-scale = %q, want $small", got)
+	}
+
+	// Explicit unitScale callback passed to EvaluateBreakpoints must also survive repeated
+	// ValidateAndScaleTree calls (here customScale maps "50ch" -> 75 so 60x24 stays narrow = 10 cells).
+	cbTree, cbRoot, cbSlots, err := spec.BuildTree(doc)
+	if err != nil {
+		t.Fatalf("BuildTree(cbTree): %v", err)
+	}
+	if err := term.ValidateAndScaleTree(cbTree, cbRoot, policy); err != nil {
+		t.Fatalf("initial ValidateAndScaleTree(cbTree): %v", err)
+	}
+	customScale := func(d ntlayout.Dimension, _ bool) float32 { return d.Value * 1.5 }
+	if err := spec.EvaluateBreakpoints(cbTree, cbRoot, ntlayout.NewSize[float32](60, 24), customScale); err != nil {
+		t.Fatalf("EvaluateBreakpoints(customScale): %v", err)
+	}
+	cbPaneID := cbSlots["pane"][0]
+	if b, _ := term.Solve(cbTree, cbRoot, 60, 24).Box(cbPaneID); b.Outer.Width != 10 {
+		t.Fatalf("pane width with customScale before re-validate = %d, want 10", b.Outer.Width)
+	}
+	if err := term.ValidateAndScaleTree(cbTree, cbRoot, policy); err != nil {
+		t.Fatalf("repeated ValidateAndScaleTree(cbTree): %v", err)
+	}
+	if b, _ := term.Solve(cbTree, cbRoot, 60, 24).Box(cbPaneID); b.Outer.Width != 10 {
+		t.Fatalf("pane width with customScale after repeated ValidateAndScaleTree = %d, want 10", b.Outer.Width)
+	}
+}
+
+func TestFlexDisplayNoneBreakpointAsymmetricUnitPolicy(t *testing.T) {
+	// Horizontal Flex container switching to display:none must not require vertical PxPerRow.
+	const horizRaw = `{
+		"ntlayout": "1",
+		"vars": { "$b": "16px" },
+		"root": {
+			"display": "flex",
+			"flex-direction": "row",
+			"width": "100%",
+			"height": "100%",
+			"breakpoints": [
+				{ "when": { "max-width": "50ch" }, "display": "none" }
+			],
+			"children": [
+				{ "id": "fixed", "slot": "fixed", "flex-shrink": 0, "flex-basis": "16px" },
+				{ "id": "dyn", "slot": "dyn", "flex-shrink": 0, "flex-basis": "$b" },
+				{ "id": "rest", "slot": "rest", "flex-grow": 1 }
+			]
+		}
+	}`
+	horizDoc, err := spec.ParseJSON([]byte(horizRaw))
+	if err != nil {
+		t.Fatalf("ParseJSON(horiz): %v", err)
+	}
+	horizCtr, err := term.NewContainerFromSpec(horizDoc, term.UnitPolicy{CellAspect: 0.5, PxPerCol: 8})
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec(horiz -> display:none with PxPerCol=8): %v", err)
+	}
+	fixedID, _ := horizCtr.NodeByID("fixed")
+	dynID, _ := horizCtr.NodeByID("dyn")
+
+	horizCtr.Resize(80, 24)
+	if b, ok := horizCtr.Solved().Box(fixedID); !ok || b.Outer.Width != 2 {
+		t.Fatalf("80x24 fixed box = %+v (ok=%v), want visible width 2", b, ok)
+	}
+	if b, ok := horizCtr.Solved().Box(dynID); !ok || b.Outer.Width != 2 {
+		t.Fatalf("80x24 dyn box = %+v (ok=%v), want visible width 2", b, ok)
+	}
+
+	horizCtr.Resize(40, 24)
+	if b, ok := horizCtr.Solved().Box(dynID); ok {
+		t.Fatalf("40x24 dyn box = %+v, want omitted under display:none", b)
+	}
+	if _, err := horizCtr.SetVar("$b", "24px"); err != nil {
+		t.Fatalf("SetVar($b=24px) while display:none active: %v", err)
+	}
+
+	horizCtr.Resize(80, 24)
+	if b, ok := horizCtr.Solved().Box(dynID); !ok || b.Outer.Width != 3 {
+		t.Fatalf("restored 80x24 dyn box = %+v (ok=%v), want visible width 3", b, ok)
+	}
+	if _, err := horizCtr.SetVar("$b", "32px"); err != nil {
+		t.Fatalf("SetVar($b=32px) while flex row active: %v", err)
+	}
+	if b, ok := horizCtr.Solved().Box(dynID); !ok || b.Outer.Width != 4 {
+		t.Fatalf("updated 80x24 dyn box = %+v (ok=%v), want visible width 4", b, ok)
+	}
+
+	// Symmetric vertical Flex container switching to display:none must not require horizontal PxPerCol.
+	const vertRaw = `{
+		"ntlayout": "1",
+		"vars": { "$b": "32px" },
+		"root": {
+			"display": "flex",
+			"flex-direction": "column",
+			"width": "100%",
+			"height": "100%",
+			"breakpoints": [
+				{ "when": { "max-width": "50ch" }, "display": "none" }
+			],
+			"children": [
+				{ "id": "fixed", "slot": "fixed", "flex-shrink": 0, "flex-basis": "32px" },
+				{ "id": "dyn", "slot": "dyn", "flex-shrink": 0, "flex-basis": "$b" },
+				{ "id": "rest", "slot": "rest", "flex-grow": 1 }
+			]
+		}
+	}`
+	vertDoc, err := spec.ParseJSON([]byte(vertRaw))
+	if err != nil {
+		t.Fatalf("ParseJSON(vert): %v", err)
+	}
+	vertCtr, err := term.NewContainerFromSpec(vertDoc, term.UnitPolicy{CellAspect: 0.5, PxPerRow: 16})
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec(vert -> display:none with PxPerRow=16): %v", err)
+	}
+	vDynID, _ := vertCtr.NodeByID("dyn")
+	vertCtr.Resize(80, 24)
+	if b, ok := vertCtr.Solved().Box(vDynID); !ok || b.Outer.Height != 2 {
+		t.Fatalf("80x24 vertical dyn box = %+v (ok=%v), want visible height 2", b, ok)
+	}
+	vertCtr.Resize(40, 24)
+	if _, err := vertCtr.SetVar("$b", "48px"); err != nil {
+		t.Fatalf("SetVar($b=48px) while vertical container hidden: %v", err)
+	}
+	vertCtr.Resize(80, 24)
+	if b, ok := vertCtr.Solved().Box(vDynID); !ok || b.Outer.Height != 3 {
+		t.Fatalf("restored 80x24 vertical dyn box = %+v (ok=%v), want visible height 3", b, ok)
+	}
+}
+
+func TestOverlappingBreakpointsEffectiveFlexAxisValidation(t *testing.T) {
+	// Overlapping breakpoints independently setting display:flex (<=60ch) and
+	// flex-direction:column (<=40ch) on a non-flex base style combine into a vertical
+	// Flexbox container at <=40ch, so horizontal-only PxPerCol must reject px flex-basis.
+	const overlapVarRaw = `{
+		"ntlayout": "1",
+		"vars": { "$b": "4" },
+		"root": {
+			"display": "block",
+			"width": "100%",
+			"height": "100%",
+			"breakpoints": [
+				{ "when": { "max-width": "60ch" }, "display": "flex" },
+				{ "when": { "max-width": "40ch" }, "flex-direction": "column" }
+			],
+			"children": [
+				{ "id": "pane", "slot": "pane", "flex-shrink": 0, "flex-basis": "$b" },
+				{ "id": "rest", "slot": "rest", "flex-grow": 1 }
+			]
+		}
+	}`
+	overlapDoc, err := spec.ParseJSON([]byte(overlapVarRaw))
+	if err != nil {
+		t.Fatalf("ParseJSON(overlapVar): %v", err)
+	}
+	policy := term.UnitPolicy{CellAspect: 0.5, PxPerCol: 8}
+	ctr, err := term.NewContainerFromSpec(overlapDoc, policy)
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec(overlapVar): %v", err)
+	}
+	paneM := &slotRecorderModel{name: "P"}
+	ctr.SetSlotModel("pane", paneM)
+
+	// RebindVars path (before any Resize) must also reject "$b": "16px".
+	var unitErr *ntlayout.UnitError
+	if _, err := ctr.SetVar("$b", "16px"); !errors.As(err, &unitErr) || unitErr.Unit != "px" {
+		t.Fatalf("pre-resize SetVar($b=16px) err = %v, want *ntlayout.UnitError(px)", err)
+	}
+
+	// At 80x24 (both breakpoints inactive, display:block), SetVar("$b", "16px") must fail and roll back.
+	ctr.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	unitErr = nil
+	if _, err := ctr.SetVar("$b", "16px"); !errors.As(err, &unitErr) || unitErr.Unit != "px" {
+		t.Fatalf("80x24 SetVar($b=16px) err = %v, want *ntlayout.UnitError(px)", err)
+	}
+	if v, _ := ctr.Tree().Var("$b"); v != "4" {
+		t.Fatalf("$b after 80x24 rollback = %q, want \"4\"", v)
+	}
+
+	// At 50x24 (only display:flex active, row axis), SetVar("$b", "16px") must still fail due to <=40ch overlap.
+	ctr.Update(tea.WindowSizeMsg{Width: 50, Height: 24})
+	unitErr = nil
+	if _, err := ctr.SetVar("$b", "16px"); !errors.As(err, &unitErr) || unitErr.Unit != "px" {
+		t.Fatalf("50x24 SetVar($b=16px) err = %v, want *ntlayout.UnitError(px)", err)
+	}
+
+	// Resizing to 30x24 (<=40ch) activates the combined display:flex + flex-direction:column layout cleanly.
+	ctr.Update(tea.WindowSizeMsg{Width: 30, Height: 24})
+	if paneM.lastBounds.Outer.Width != 30 || paneM.lastBounds.Outer.Height != 4 {
+		t.Fatalf("30x24 combined flex-column pane Outer = %+v, want 30x4", paneM.lastBounds.Outer)
+	}
+
+	// Reverse breakpoint order with literal px flex-basis must also be rejected at load time.
+	const overlapLiteralRaw = `{
+		"ntlayout": "1",
+		"root": {
+			"display": "block",
+			"width": "100%",
+			"height": "100%",
+			"breakpoints": [
+				{ "when": { "max-width": "60ch" }, "flex-direction": "column" },
+				{ "when": { "max-width": "40ch" }, "display": "flex" }
+			],
+			"children": [
+				{ "id": "pane", "slot": "pane", "flex-basis": "16px" }
+			]
+		}
+	}`
+	litDoc, err := spec.ParseJSON([]byte(overlapLiteralRaw))
+	if err != nil {
+		t.Fatalf("ParseJSON(overlapLiteral): %v", err)
+	}
+	unitErr = nil
+	if _, err := term.NewContainerFromSpec(litDoc, policy); !errors.As(err, &unitErr) || unitErr.Unit != "px" {
+		t.Fatalf("NewContainerFromSpec(overlapLiteral) err = %v, want *ntlayout.UnitError(px)", err)
+	}
+
+	// Disjoint breakpoints where display:flex ([50ch, 60ch]) never overlaps flex-direction:column (<=40ch)
+	// only ever resolve to horizontal flex, so horizontal-only PxPerCol must succeed.
+	const disjointRaw = `{
+		"ntlayout": "1",
+		"root": {
+			"display": "block",
+			"width": "100%",
+			"height": "100%",
+			"breakpoints": [
+				{ "when": { "min-width": "50ch", "max-width": "60ch" }, "display": "flex" },
+				{ "when": { "max-width": "40ch" }, "flex-direction": "column" }
+			],
+			"children": [
+				{ "id": "pane", "slot": "pane", "flex-shrink": 0, "flex-basis": "16px" }
+			]
+		}
+	}`
+	disjointDoc, err := spec.ParseJSON([]byte(disjointRaw))
+	if err != nil {
+		t.Fatalf("ParseJSON(disjoint): %v", err)
+	}
+	disjointCtr, err := term.NewContainerFromSpec(disjointDoc, policy)
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec(disjoint): %v", err)
+	}
+	dPaneID, _ := disjointCtr.NodeByID("pane")
+	disjointCtr.Resize(55, 24)
+	if b, _ := disjointCtr.Solved().Box(dPaneID); b.Outer.Width != 2 {
+		t.Fatalf("55x24 disjoint flex-row pane width = %d, want 2", b.Outer.Width)
+	}
+}
+
+func TestActiveBreakpointDoesNotMaskInvalidBaseVarUpdate(t *testing.T) {
+	// 1. Base width "$w" overridden by active narrow breakpoint ("10ch"):
+	// updating "$w" to unsupported "160px" must be rejected and rolled back so
+	// widening the viewport restores 30 columns instead of sticking at 10.
+	const widthRaw = `{
+		"ntlayout": "1",
+		"vars": { "$w": "30ch", "$sw": "1ch" },
+		"root": {
+			"display": "flex",
+			"width": "100%",
+			"height": "100%",
+			"children": [
+				{
+					"id": "pane",
+					"slot": "pane",
+					"flex-shrink": 0,
+					"width": "$w",
+					"overflow": "scroll",
+					"scrollbar-width": "$sw",
+					"breakpoints": [
+						{
+							"when": { "max-width": "50ch" },
+							"width": "10ch",
+							"scrollbar-width": "0"
+						}
+					]
+				},
+				{ "id": "rest", "slot": "rest", "flex-grow": 1 }
+			]
+		}
+	}`
+	doc, err := spec.ParseJSON([]byte(widthRaw))
+	if err != nil {
+		t.Fatalf("ParseJSON(widthRaw): %v", err)
+	}
+	ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec: %v", err)
+	}
+	paneM := &slotRecorderModel{name: "P"}
+	ctr.SetSlotModel("pane", paneM)
+	paneID, _ := ctr.NodeByID("pane")
+
+	ctr.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+	if paneM.lastBounds.Outer.Width != 10 {
+		t.Fatalf("40x24 narrow pane width = %d, want 10", paneM.lastBounds.Outer.Width)
+	}
+
+	var unitErr *ntlayout.UnitError
+	if _, err := ctr.SetVar("$w", "160px"); !errors.As(err, &unitErr) || unitErr.Unit != "px" {
+		t.Fatalf("40x24 SetVar($w=160px) err = %v, want *ntlayout.UnitError(px)", err)
+	}
+	if got, _ := ctr.Tree().Var("$w"); got != "30ch" {
+		t.Fatalf("$w after failed SetVar = %q, want \"30ch\"", got)
+	}
+
+	unitErr = nil
+	if _, err := ctr.SetVar("$sw", "16px"); !errors.As(err, &unitErr) || unitErr.Unit != "px" {
+		t.Fatalf("40x24 SetVar($sw=16px) err = %v, want *ntlayout.UnitError(px)", err)
+	}
+	if got, _ := ctr.Tree().Var("$sw"); got != "1ch" {
+		t.Fatalf("$sw after failed SetVar = %q, want \"1ch\"", got)
+	}
+
+	ctr.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if paneM.lastBounds.Outer.Width != 30 {
+		t.Fatalf("80x24 restored pane width = %d, want 30", paneM.lastBounds.Outer.Width)
+	}
+	if got := ctr.Tree().Style(paneID).ScrollbarWidth; got != 1 {
+		t.Fatalf("80x24 restored ScrollbarWidth = %v, want 1", got)
+	}
+
+	// 2. Base flex-basis "$b" overridden by active narrow breakpoint ("10ch") under
+	// vertical-only PxPerRow policy on a row Flex container must also reject "160px".
+	const basisRaw = `{
+		"ntlayout": "1",
+		"vars": { "$b": "30ch" },
+		"root": {
+			"display": "flex",
+			"flex-direction": "row",
+			"width": "100%",
+			"height": "100%",
+			"children": [
+				{
+					"id": "pane",
+					"slot": "pane",
+					"flex-shrink": 0,
+					"flex-basis": "$b",
+					"breakpoints": [
+						{ "when": { "max-width": "50ch" }, "flex-basis": "10ch" }
+					]
+				},
+				{ "id": "rest", "slot": "rest", "flex-grow": 1 }
+			]
+		}
+	}`
+	basisDoc, err := spec.ParseJSON([]byte(basisRaw))
+	if err != nil {
+		t.Fatalf("ParseJSON(basisRaw): %v", err)
+	}
+	basisCtr, err := term.NewContainerFromSpec(basisDoc, term.UnitPolicy{CellAspect: 0.5, PxPerRow: 16})
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec(basis): %v", err)
+	}
+	basisPaneM := &slotRecorderModel{name: "B"}
+	basisCtr.SetSlotModel("pane", basisPaneM)
+	basisCtr.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+	if basisPaneM.lastBounds.Outer.Width != 10 {
+		t.Fatalf("40x24 narrow flex-basis pane width = %d, want 10", basisPaneM.lastBounds.Outer.Width)
+	}
+	unitErr = nil
+	if _, err := basisCtr.SetVar("$b", "160px"); !errors.As(err, &unitErr) || unitErr.Unit != "px" {
+		t.Fatalf("40x24 SetVar($b=160px) err = %v, want *ntlayout.UnitError(px)", err)
+	}
+	basisCtr.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if basisPaneM.lastBounds.Outer.Width != 30 {
+		t.Fatalf("80x24 restored flex-basis pane width = %d, want 30", basisPaneM.lastBounds.Outer.Width)
+	}
+}
+
+func build80TwoDimensionalRulesDoc(t testing.TB, childFlexBasis string) *spec.Document {
+	t.Helper()
+	var sb strings.Builder
+	sb.WriteString(`{"ntlayout":"1","root":{"display":"block","width":"100%","height":"100%","breakpoints":[`)
+	// Rule 0 sets flex-direction:column in a region [200..210]x[200..210] that no display:flex
+	// rule ever overlaps, forcing full non-early-exiting 2D schedule evaluation.
+	sb.WriteString(`{"when":{"min-width":"200ch","max-width":"210ch","min-height":"200row","max-height":"210row"},"flex-direction":"column"}`)
+	for i := 1; i < 80; i++ {
+		minW := i * 2
+		maxW := minW + 15
+		minH := i
+		maxH := minH + 12
+		disp := "flex"
+		if i%3 == 0 {
+			disp = "none"
+		}
+		fmt.Fprintf(&sb, `,{"when":{"min-width":"%dch","max-width":"%dch","min-height":"%drow","max-height":"%drow"},"display":%q}`, minW, maxW, minH, maxH, disp)
+	}
+	fmt.Fprintf(&sb, `],"children":[{"id":"pane","slot":"pane","flex-shrink":0,"flex-basis":%q},{"id":"rest","slot":"rest","flex-grow":1}]}}`, childFlexBasis)
+	doc, err := spec.ParseJSON([]byte(sb.String()))
+	if err != nil {
+		t.Fatalf("ParseJSON(80 2D rules): %v", err)
+	}
+	return doc
+}
+
+func TestBreakpointScheduleScalingLinearCallbackBudget(t *testing.T) {
+	const numRules = 80
+	rules := make([]ntlayout.FlexAxisRule, numRules)
+	rules[0] = ntlayout.FlexAxisRule{
+		When: ntlayout.When{
+			MinWidth:  ntlayout.Some(ntlayout.Ch(200)),
+			MaxWidth:  ntlayout.Some(ntlayout.Ch(210)),
+			MinHeight: ntlayout.Some(ntlayout.Row(200)),
+			MaxHeight: ntlayout.Some(ntlayout.Row(210)),
+		},
+		SetsDir: true,
+		Dir:     ntlayout.FlexColumn,
+	}
+	for i := 1; i < numRules; i++ {
+		minW := float32(i * 2)
+		minH := float32(i)
+		disp := ntlayout.DisplayFlex
+		if i%3 == 0 {
+			disp = ntlayout.DisplayNone
+		}
+		rules[i] = ntlayout.FlexAxisRule{
+			When: ntlayout.When{
+				MinWidth:  ntlayout.Some(ntlayout.Ch(minW)),
+				MaxWidth:  ntlayout.Some(ntlayout.Ch(minW + 15)),
+				MinHeight: ntlayout.Some(ntlayout.Row(minH)),
+				MaxHeight: ntlayout.Some(ntlayout.Row(minH + 12)),
+			},
+			SetsDisplay: true,
+			Display:     disp,
+		}
+	}
+
+	scaleCalls := 0
+	scaleFn := func(d ntlayout.Dimension, _ bool) float32 {
+		scaleCalls++
+		return d.Value
+	}
+	axes := ntlayout.ComputeEffectiveFlexAxes(ntlayout.DisplayBlock, ntlayout.FlexRow, rules, scaleFn)
+	if !axes.Horiz || axes.Vert {
+		t.Fatalf("ComputeEffectiveFlexAxes = %+v, want {Horiz:true Vert:false}", axes)
+	}
+	// Each 2D rule has 4 bounds -> at most 4*numRules = 320 scaleFn calls (down from 11.4M).
+	if scaleCalls > 4*numRules {
+		t.Fatalf("ComputeEffectiveFlexAxes scaleFn calls = %d, want <= %d", scaleCalls, 4*numRules)
+	}
+
+	// End-to-end EvaluateBreakpoints with 80 2D rules and asymmetric px flex-basis child
+	// must also stay within a linear O(R) UnitScaler / unitScale callback budget.
+	doc := build80TwoDimensionalRulesDoc(t, "16px")
+	ctr, err := term.NewContainerFromSpec(doc, term.UnitPolicy{CellAspect: 0.5, PxPerCol: 8})
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec(80 2D rules, PxPerCol=8): %v", err)
+	}
+	evalScaleCalls := 0
+	evalScaleFn := func(d ntlayout.Dimension, _ bool) float32 {
+		evalScaleCalls++
+		return d.Value
+	}
+	if err := spec.EvaluateBreakpoints(ctr.Tree(), ctr.Root(), ntlayout.NewSize[float32](40, 20), evalScaleFn); err != nil {
+		t.Fatalf("EvaluateBreakpoints(80 2D rules): %v", err)
+	}
+	// WhenMatches (~4*R) + schedule compilation (4*R) <= 8*R calls total.
+	if evalScaleCalls > 8*numRules {
+		t.Fatalf("EvaluateBreakpoints unitScale calls = %d, want <= %d", evalScaleCalls, 8*numRules)
+	}
+}
+
+func BenchmarkBreakpointSchedule80Rules2D(b *testing.B) {
+	doc := build80TwoDimensionalRulesDoc(b, "16px")
+	ctr, err := term.NewContainerFromSpec(doc, term.UnitPolicy{CellAspect: 0.5, PxPerCol: 8})
+	if err != nil {
+		b.Fatalf("NewContainerFromSpec: %v", err)
+	}
+	vp := ntlayout.NewSize[float32](40, 20)
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := spec.EvaluateBreakpoints(ctr.Tree(), ctr.Root(), vp); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

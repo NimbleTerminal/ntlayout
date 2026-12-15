@@ -41,6 +41,7 @@ type Container struct {
 	tree       *ntlayout.ArenaTree
 	root       ntlayout.NodeID
 	slotToNode map[string]ntlayout.NodeID
+	idToNode   map[string]ntlayout.NodeID
 	nodeToSlot map[ntlayout.NodeID]string
 	slotOrder  []string
 
@@ -52,6 +53,7 @@ type Container struct {
 	focusedSlot  string
 	cols         int
 	rows         int
+	hasSize      bool
 	dirtySolve   bool
 	solved       Solved
 	borderGlyphs BorderGlyphs
@@ -67,6 +69,7 @@ func NewContainer(tree *ntlayout.ArenaTree, root ntlayout.NodeID) *Container {
 		tree:         tree,
 		root:         root,
 		slotToNode:   make(map[string]ntlayout.NodeID),
+		idToNode:     make(map[string]ntlayout.NodeID),
 		nodeToSlot:   make(map[ntlayout.NodeID]string),
 		models:       make(map[string]tea.Model),
 		renderers:    make(map[string]SlotRenderer),
@@ -95,6 +98,7 @@ func NewContainerFromSpec(doc *spec.Document, policy UnitPolicy) (*Container, er
 
 func (c *Container) indexSlots() {
 	c.slotToNode = make(map[string]ntlayout.NodeID)
+	c.idToNode = make(map[string]ntlayout.NodeID)
 	c.nodeToSlot = make(map[ntlayout.NodeID]string)
 	c.slotOrder = c.slotOrder[:0]
 	if c.tree == nil || !c.tree.Valid(c.root) {
@@ -103,6 +107,11 @@ func (c *Container) indexSlots() {
 	var walk func(id ntlayout.NodeID)
 	walk = func(id ntlayout.NodeID) {
 		meta := c.tree.Meta(id)
+		if meta.ID != "" {
+			if _, exists := c.idToNode[meta.ID]; !exists {
+				c.idToNode[meta.ID] = id
+			}
+		}
 		slot := meta.Slot
 		if slot == "" && meta.ID != "" && len(c.tree.Children(id)) == 0 {
 			slot = meta.ID
@@ -139,6 +148,15 @@ func (c *Container) Solved() Solved {
 // NodeForSlot looks up the [ntlayout.NodeID] bound to slot.
 func (c *Container) NodeForSlot(slot string) (ntlayout.NodeID, bool) {
 	id, ok := c.slotToNode[slot]
+	return id, ok
+}
+
+// NodeByID looks up a [ntlayout.NodeID] by slot name or declarative node ID.
+func (c *Container) NodeByID(name string) (ntlayout.NodeID, bool) {
+	if id, ok := c.slotToNode[name]; ok {
+		return id, true
+	}
+	id, ok := c.idToNode[name]
 	return id, ok
 }
 
@@ -208,8 +226,19 @@ func (c *Container) SetNodeBaseStyle(id ntlayout.NodeID, s ntlayout.Style) tea.C
 		return nil
 	}
 	c.tree.SetBaseStyle(id, s)
+	if scaler := c.tree.UnitScaler(); scaler != nil {
+		flexHoriz := s.FlexDirection.IsRow()
+		if pid, ok := c.tree.Parent(id); ok && pid != ntlayout.NoNode {
+			if ps := c.tree.Style(pid); ps != nil && ps.Display == ntlayout.DisplayFlex {
+				flexHoriz = ps.FlexDirection.IsRow()
+			}
+		}
+		if scaled, err := ntlayout.ScaleStyle(s, flexHoriz, scaler); err == nil {
+			c.tree.SetStyle(id, scaled)
+		}
+	}
 	c.dirtySolve = true
-	if c.cols > 0 || c.rows > 0 {
+	if c.hasSize {
 		_ = spec.EvaluateBreakpoints(c.tree, c.root, ntlayout.NewSize(float32(c.cols), float32(c.rows)))
 	}
 	return c.syncChildBounds()
@@ -222,13 +251,23 @@ func (c *Container) SetVar(name, val string) (tea.Cmd, error) {
 	if c.tree == nil {
 		return nil, nil
 	}
+	prev, hadPrev := c.tree.Var(name)
 	c.tree.SetVar(name, val)
-	c.dirtySolve = true
-	if c.cols > 0 || c.rows > 0 {
-		if err := spec.EvaluateBreakpoints(c.tree, c.root, ntlayout.NewSize(float32(c.cols), float32(c.rows))); err != nil {
-			return nil, err
-		}
+	var evalErr error
+	if c.hasSize {
+		evalErr = spec.EvaluateBreakpoints(c.tree, c.root, ntlayout.NewSize(float32(c.cols), float32(c.rows)))
+	} else {
+		evalErr = spec.RebindVars(c.tree, c.root)
 	}
+	if evalErr != nil {
+		if hadPrev {
+			c.tree.SetVar(name, prev)
+		} else {
+			c.tree.DeleteVar(name)
+		}
+		return nil, evalErr
+	}
+	c.dirtySolve = true
 	return c.syncChildBounds(), nil
 }
 
@@ -238,6 +277,7 @@ func (c *Container) SetVar(name, val string) (tea.Cmd, error) {
 func (c *Container) Resize(cols, rows int) tea.Cmd {
 	c.cols = max(0, cols)
 	c.rows = max(0, rows)
+	c.hasSize = true
 	c.dirtySolve = true
 	if c.tree != nil && c.tree.Valid(c.root) {
 		_ = spec.EvaluateBreakpoints(c.tree, c.root, ntlayout.NewSize(float32(c.cols), float32(c.rows)))

@@ -47,6 +47,41 @@ func TestUnitPolicyRejectsChUnlessConfigured(t *testing.T) {
 	if b.OuterPx.Dx() != 320 || b.OuterPx.Dy() != 160 {
 		t.Fatalf("scaled OuterPx = %v, want 320x160", b.OuterPx)
 	}
+
+	// Verify ch/row unit conversion persists across EvaluateBreakpoints and live $var updates in px:
+	varTree, varRoot, _, err := spec.LoadTreeJSON([]byte(`{
+		"ntlayout": "1",
+		"vars": { "$pad": "2ch" },
+		"root": {
+			"display": "flex",
+			"width": "100%",
+			"height": "100%",
+			"padding": "1row $pad"
+		}
+	}`))
+	if err != nil {
+		t.Fatalf("LoadTreeJSON(varTree): %v", err)
+	}
+	if err := px.ValidateAndScaleTree(varTree, varRoot, px.UnitPolicy{PxPerCh: 8, PxPerRow: 16}); err != nil {
+		t.Fatalf("ValidateAndScaleTree(varTree): %v", err)
+	}
+	if err := spec.EvaluateBreakpoints(varTree, varRoot, ntlayout.NewSize[float32](200, 100)); err != nil {
+		t.Fatalf("EvaluateBreakpoints initial: %v", err)
+	}
+	s1 := px.Solve(varTree, varRoot, 200, 100, 1)
+	rb1, _ := s1.Box(varRoot)
+	if rb1.ContentPx.Min.X != 16 || rb1.ContentPx.Dx() != 168 || rb1.ContentPx.Min.Y != 16 || rb1.ContentPx.Dy() != 68 {
+		t.Fatalf("px ContentPx after EvaluateBreakpoints = %v, want (16,16)-(184,84)", rb1.ContentPx)
+	}
+	varTree.SetVar("$pad", "3ch")
+	if err := spec.EvaluateBreakpoints(varTree, varRoot, ntlayout.NewSize[float32](200, 100)); err != nil {
+		t.Fatalf("EvaluateBreakpoints($pad=3ch): %v", err)
+	}
+	s2 := px.Solve(varTree, varRoot, 200, 100, 1)
+	rb2, _ := s2.Box(varRoot)
+	if rb2.ContentPx.Min.X != 24 || rb2.ContentPx.Dx() != 152 || rb2.ContentPx.Min.Y != 16 || rb2.ContentPx.Dy() != 68 {
+		t.Fatalf("px ContentPx after $pad=3ch = %v, want (24,16)-(176,84)", rb2.ContentPx)
+	}
 }
 
 func TestDPRSnappingZeroSeams(t *testing.T) {

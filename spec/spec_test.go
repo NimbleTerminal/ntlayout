@@ -258,3 +258,414 @@ func TestBreakpointsAndLiveVarSplitterResize(t *testing.T) {
 		t.Fatalf("MarshalTreeJSON mutated after breakpoint evaluation:\n--- before ---\n%s\n--- after ---\n%s", beforeCanon, afterCanon)
 	}
 }
+
+func TestFlexBasisLiveVarRebindAndActiveVarProvenance(t *testing.T) {
+	flexSpec := `{
+  "ntlayout": "1",
+  "id": "flex-split",
+  "vars": {
+    "$gap": "1ch",
+    "$small": "20ch",
+    "$w": "20ch"
+  },
+  "root": {
+    "display": "flex",
+    "width": "100%",
+    "height": "100%",
+    "gap": "$gap",
+    "children": [
+      {
+        "id": "left",
+        "slot": "left",
+        "flex-shrink": 0,
+        "flex-basis": "$w",
+        "breakpoints": [
+          { "when": { "max-width": "50ch" }, "flex-basis": "$small" }
+        ]
+      },
+      {
+        "id": "right",
+        "slot": "right",
+        "flex-grow": 1
+      }
+    ]
+  }
+}`
+	tree, root, slots, err := spec.LoadTreeJSON([]byte(flexSpec))
+	if err != nil {
+		t.Fatalf("LoadTreeJSON: %v", err)
+	}
+	beforeCanon, err := spec.MarshalTreeJSON(tree, root)
+	if err != nil {
+		t.Fatalf("MarshalTreeJSON: %v", err)
+	}
+
+	leftID := slots["left"][0]
+	rightID := slots["right"][0]
+	if got := tree.Meta(leftID).ActiveVarRefs["flex-basis"]; got != "$w" {
+		t.Fatalf("initial ActiveVarRefs[flex-basis] = %q, want $w", got)
+	}
+
+	// Live-update $w and $gap via SetVar + EvaluateBreakpoints at 80x24:
+	tree.SetVar("$w", "25ch")
+	tree.SetVar("$gap", "2ch")
+	if err := spec.EvaluateBreakpoints(tree, root, ntlayout.NewSize[float32](80, 24)); err != nil {
+		t.Fatalf("EvaluateBreakpoints(80x24): %v", err)
+	}
+	ntlayout.ComputeLayout(tree, root, ntlayout.NewSize(ntlayout.Definite(80), ntlayout.Definite(24)))
+	if got := tree.Layout(leftID).Size.Width; got != 25 {
+		t.Fatalf("left width after $w=25ch = %v, want 25", got)
+	}
+	if got := tree.Layout(rightID).Size.Width; got != 53 {
+		t.Fatalf("right width after $w=25ch,$gap=2ch = %v, want 53", got)
+	}
+	if got := tree.Meta(leftID).ActiveVarRefs["flex-basis"]; got != "$w" {
+		t.Fatalf("wide ActiveVarRefs[flex-basis] = %q, want $w", got)
+	}
+
+	// Set $w back to 20ch so $w and $small have identical resolved dimensions (20ch),
+	// then evaluate at 40x24 (<= 50ch): ActiveVarRefs must distinguish "$small" from "$w",
+	// while base VarRefs preserves "$w" for canonical spec serialization.
+	tree.SetVar("$w", "20ch")
+	tree.SetVar("$gap", "1ch")
+	if err := spec.EvaluateBreakpoints(tree, root, ntlayout.NewSize[float32](40, 24)); err != nil {
+		t.Fatalf("EvaluateBreakpoints(40x24): %v", err)
+	}
+	if got := tree.Meta(leftID).ActiveVarRefs["flex-basis"]; got != "$small" {
+		t.Fatalf("narrow ActiveVarRefs[flex-basis] = %q, want $small", got)
+	}
+	if got := tree.Meta(leftID).VarRefs["flex-basis"]; got != "$w" {
+		t.Fatalf("base VarRefs[flex-basis] = %q, want $w", got)
+	}
+
+	afterCanon, err := spec.MarshalTreeJSON(tree, root)
+	if err != nil {
+		t.Fatalf("MarshalTreeJSON after breakpoints: %v", err)
+	}
+	if !bytes.Equal(beforeCanon, afterCanon) {
+		t.Fatalf("MarshalTreeJSON mutated:\n--- before ---\n%s\n--- after ---\n%s", beforeCanon, afterCanon)
+	}
+}
+
+func TestGapLonghandOverridePreservedOnVarRebindAndSerialization(t *testing.T) {
+	raw := `{
+  "ntlayout": "1",
+  "vars": { "$g": "2ch" },
+  "root": {
+    "display": "grid",
+    "width": "100%",
+    "height": "100%",
+    "columns": "1fr 1fr",
+    "rows": "1fr 1fr",
+    "gap": "$g",
+    "column-gap": "7ch",
+    "children": [
+      { "id": "a", "slot": "a" },
+      { "id": "b", "slot": "b" },
+      { "id": "c", "slot": "c" },
+      { "id": "d", "slot": "d" }
+    ]
+  }
+}`
+	tree, root, slots, err := spec.LoadTreeJSON([]byte(raw))
+	if err != nil {
+		t.Fatalf("LoadTreeJSON: %v", err)
+	}
+
+	// Initial solve at 27x22: column-gap=7ch -> cols of width 10 at X=0 and X=17;
+	// row-gap=$g (2ch) -> rows of height 10 at Y=0 and Y=12.
+	if err := spec.EvaluateBreakpoints(tree, root, ntlayout.NewSize[float32](27, 22)); err != nil {
+		t.Fatalf("EvaluateBreakpoints initial: %v", err)
+	}
+	ntlayout.ComputeLayout(tree, root, ntlayout.NewSize(ntlayout.Definite(27), ntlayout.Definite(22)))
+	if gotX := tree.Layout(slots["b"][0]).Location.X; gotX != 17 {
+		t.Fatalf("b.X initial = %v, want 17 (column-gap 7ch)", gotX)
+	}
+	if gotY := tree.Layout(slots["c"][0]).Location.Y; gotY != 12 {
+		t.Fatalf("c.Y initial = %v, want 12 (row-gap 2ch)", gotY)
+	}
+
+	// Rebind $g -> 6ch: row-gap must update to 6ch while column-gap remains 7ch.
+	tree.SetVar("$g", "6ch")
+	if err := spec.EvaluateBreakpoints(tree, root, ntlayout.NewSize[float32](27, 26)); err != nil {
+		t.Fatalf("EvaluateBreakpoints after SetVar: %v", err)
+	}
+	ntlayout.ComputeLayout(tree, root, ntlayout.NewSize(ntlayout.Definite(27), ntlayout.Definite(26)))
+	if gotX := tree.Layout(slots["b"][0]).Location.X; gotX != 17 {
+		t.Fatalf("b.X after $g=6ch = %v, want 17 (column-gap 7ch preserved)", gotX)
+	}
+	if gotY := tree.Layout(slots["c"][0]).Location.Y; gotY != 16 {
+		t.Fatalf("c.Y after $g=6ch = %v, want 16 (row-gap 6ch)", gotY)
+	}
+
+	// Serialize and reload: both the 7ch column-gap override and live $g row-gap binding must survive.
+	serialized, err := spec.MarshalTreeJSON(tree, root)
+	if err != nil {
+		t.Fatalf("MarshalTreeJSON: %v", err)
+	}
+	tree2, root2, slots2, err := spec.LoadTreeJSON(serialized)
+	if err != nil {
+		t.Fatalf("LoadTreeJSON(serialized): %v\n%s", err, serialized)
+	}
+	tree2.SetVar("$g", "4ch")
+	if err := spec.EvaluateBreakpoints(tree2, root2, ntlayout.NewSize[float32](27, 24)); err != nil {
+		t.Fatalf("EvaluateBreakpoints(reloaded): %v", err)
+	}
+	ntlayout.ComputeLayout(tree2, root2, ntlayout.NewSize(ntlayout.Definite(27), ntlayout.Definite(24)))
+	if gotX := tree2.Layout(slots2["b"][0]).Location.X; gotX != 17 {
+		t.Fatalf("reloaded b.X = %v, want 17 (column-gap 7ch preserved)", gotX)
+	}
+	if gotY := tree2.Layout(slots2["c"][0]).Location.Y; gotY != 14 {
+		t.Fatalf("reloaded c.Y = %v, want 14 (row-gap 4ch)", gotY)
+	}
+}
+
+func TestMixedShorthandVarRebindAndRoundTrip(t *testing.T) {
+	t.Run("padding-and-edge-shorthands", func(t *testing.T) {
+		raw := `{
+  "ntlayout": "1",
+  "vars": { "$g": "2ch" },
+  "root": {
+    "display": "flex",
+    "width": "100%",
+    "height": "100%",
+    "padding": "1ch $g",
+    "border": "0 $g",
+    "children": [
+      {
+        "id": "child",
+        "slot": "child",
+        "flex-grow": 1,
+        "margin": "1ch $g 3ch"
+      }
+    ]
+  }
+}`
+		tree, root, slots, err := spec.LoadTreeJSON([]byte(raw))
+		if err != nil {
+			t.Fatalf("LoadTreeJSON: %v", err)
+		}
+		beforeCanon, err := spec.MarshalTreeJSON(tree, root)
+		if err != nil {
+			t.Fatalf("MarshalTreeJSON: %v", err)
+		}
+
+		childID := slots["child"][0]
+		// At 40x20 with $g=2ch:
+		// root padding=(1,2,1,2), border=(0,2,0,2) -> inner box X=4..36 (W=32), Y=1..19 (H=18).
+		// child margin=(1,2,3,2) -> child X=4+2=6, W=32-4=28; Y=1+1=2, H=18-4=14.
+		ntlayout.ComputeLayout(tree, root, ntlayout.NewSize(ntlayout.Definite(40), ntlayout.Definite(20)))
+		got := tree.Layout(childID)
+		if got.Location.X != 6 || got.Size.Width != 28 || got.Location.Y != 2 || got.Size.Height != 14 {
+			t.Fatalf("initial child layout = %+v, want loc=(6,2) size=(28,14)", got)
+		}
+
+		// Update $g -> 5ch: horizontal padding/border/margin update to 5ch while vertical literals stay 1ch/0/3ch.
+		// root inner X=10..30 (W=20), child margin L/R=5 -> child X=15, W=10; Y=2, H=14.
+		tree.SetVar("$g", "5ch")
+		if err := spec.EvaluateBreakpoints(tree, root, ntlayout.NewSize[float32](40, 20)); err != nil {
+			t.Fatalf("EvaluateBreakpoints: %v", err)
+		}
+		ntlayout.ComputeLayout(tree, root, ntlayout.NewSize(ntlayout.Definite(40), ntlayout.Definite(20)))
+		got = tree.Layout(childID)
+		if got.Location.X != 15 || got.Size.Width != 10 || got.Location.Y != 2 || got.Size.Height != 14 {
+			t.Fatalf("updated child layout = %+v, want loc=(15,2) size=(10,14)", got)
+		}
+
+		tree.SetVar("$g", "2ch")
+		afterCanon, err := spec.MarshalTreeJSON(tree, root)
+		if err != nil {
+			t.Fatalf("MarshalTreeJSON after rebind: %v", err)
+		}
+		if !bytes.Equal(beforeCanon, afterCanon) {
+			t.Fatalf("canonical JSON mismatch:\n--- before ---\n%s\n--- after ---\n%s", beforeCanon, afterCanon)
+		}
+	})
+
+	t.Run("mixed-gap-shorthand", func(t *testing.T) {
+		raw := `{
+  "ntlayout": "1",
+  "vars": { "$g": "2ch" },
+  "root": {
+    "display": "grid",
+    "width": "100%",
+    "height": "100%",
+    "columns": "1fr 1fr",
+    "rows": "1fr 1fr",
+    "gap": "1ch $g",
+    "children": [
+      { "id": "a", "slot": "a" },
+      { "id": "b", "slot": "b" },
+      { "id": "c", "slot": "c" },
+      { "id": "d", "slot": "d" }
+    ]
+  }
+}`
+		tree, root, slots, err := spec.LoadTreeJSON([]byte(raw))
+		if err != nil {
+			t.Fatalf("LoadTreeJSON: %v", err)
+		}
+		beforeCanon, err := spec.MarshalTreeJSON(tree, root)
+		if err != nil {
+			t.Fatalf("MarshalTreeJSON: %v", err)
+		}
+
+		// Initial $g=2ch at 22x21: col-gap=2 -> col0=10, b.X=12; row-gap=1 -> row0=10, c.Y=11.
+		ntlayout.ComputeLayout(tree, root, ntlayout.NewSize(ntlayout.Definite(22), ntlayout.Definite(21)))
+		if tree.Layout(slots["b"][0]).Location.X != 12 || tree.Layout(slots["c"][0]).Location.Y != 11 {
+			t.Fatalf("initial b.X=%v c.Y=%v, want 12 and 11", tree.Layout(slots["b"][0]).Location.X, tree.Layout(slots["c"][0]).Location.Y)
+		}
+
+		// Update $g -> 6ch at 26x21: col-gap=6 -> b.X=16; row-gap stays 1 -> c.Y=11.
+		tree.SetVar("$g", "6ch")
+		if err := spec.EvaluateBreakpoints(tree, root, ntlayout.NewSize[float32](26, 21)); err != nil {
+			t.Fatalf("EvaluateBreakpoints: %v", err)
+		}
+		ntlayout.ComputeLayout(tree, root, ntlayout.NewSize(ntlayout.Definite(26), ntlayout.Definite(21)))
+		if gotX := tree.Layout(slots["b"][0]).Location.X; gotX != 16 {
+			t.Fatalf("updated b.X = %v, want 16 (column-gap 6ch)", gotX)
+		}
+		if gotY := tree.Layout(slots["c"][0]).Location.Y; gotY != 11 {
+			t.Fatalf("updated c.Y = %v, want 11 (row-gap 1ch preserved)", gotY)
+		}
+
+		tree.SetVar("$g", "2ch")
+		afterCanon, err := spec.MarshalTreeJSON(tree, root)
+		if err != nil {
+			t.Fatalf("MarshalTreeJSON after rebind: %v", err)
+		}
+		if !bytes.Equal(beforeCanon, afterCanon) {
+			t.Fatalf("canonical JSON mismatch:\n--- before ---\n%s\n--- after ---\n%s", beforeCanon, afterCanon)
+		}
+	})
+
+	t.Run("auto-tracks-and-repeat-vars", func(t *testing.T) {
+		raw := `{
+  "ntlayout": "1",
+  "vars": { "$a": "10ch", "$b": "12ch", "$r": "4row" },
+  "root": {
+    "display": "grid",
+    "width": "100%",
+    "height": "100%",
+    "columns": "$a repeat(2, $b)",
+    "auto-rows": "2row $r",
+    "children": [
+      { "id": "c1", "slot": "c1" },
+      { "id": "c2", "slot": "c2" },
+      { "id": "c3", "slot": "c3" },
+      { "id": "c4", "slot": "c4" }
+    ]
+  }
+}`
+		tree, root, slots, err := spec.LoadTreeJSON([]byte(raw))
+		if err != nil {
+			t.Fatalf("LoadTreeJSON: %v", err)
+		}
+		beforeCanon, err := spec.MarshalTreeJSON(tree, root)
+		if err != nil {
+			t.Fatalf("MarshalTreeJSON: %v", err)
+		}
+
+		tree.SetVar("$b", "15ch")
+		tree.SetVar("$r", "7row")
+		if err := spec.EvaluateBreakpoints(tree, root, ntlayout.NewSize[float32](60, 24)); err != nil {
+			t.Fatalf("EvaluateBreakpoints: %v", err)
+		}
+		ntlayout.ComputeLayout(tree, root, ntlayout.NewSize(ntlayout.Definite(60), ntlayout.Definite(24)))
+		if gotW := tree.Layout(slots["c2"][0]).Size.Width; gotW != 15 {
+			t.Fatalf("c2 width after $b=15ch = %v, want 15", gotW)
+		}
+		if gotH := tree.Layout(slots["c4"][0]).Size.Height; gotH != 7 {
+			t.Fatalf("c4 height after $r=7row = %v, want 7", gotH)
+		}
+
+		tree.SetVar("$b", "12ch")
+		tree.SetVar("$r", "4row")
+		afterCanon, err := spec.MarshalTreeJSON(tree, root)
+		if err != nil {
+			t.Fatalf("MarshalTreeJSON after rebind: %v", err)
+		}
+		if !bytes.Equal(beforeCanon, afterCanon) {
+			t.Fatalf("canonical JSON mismatch:\n--- before ---\n%s\n--- after ---\n%s", beforeCanon, afterCanon)
+		}
+	})
+}
+
+func TestRebindVarsResetsActiveVarRefsAndIsAtomic(t *testing.T) {
+	raw := `{
+  "ntlayout": "1",
+  "vars": {
+    "$small": "12ch",
+    "$w": "20ch"
+  },
+  "root": {
+    "display": "flex",
+    "width": "100%",
+    "height": "100%",
+    "children": [
+      {
+        "id": "first",
+        "slot": "first",
+        "margin": "0 $w"
+      },
+      {
+        "id": "pane",
+        "slot": "pane",
+        "width": "$w",
+        "padding": "0 $w",
+        "breakpoints": [
+          { "when": { "max-width": "50ch" }, "width": "$small" }
+        ]
+      }
+    ]
+  }
+}`
+	tree, root, slots, err := spec.LoadTreeJSON([]byte(raw))
+	if err != nil {
+		t.Fatalf("LoadTreeJSON: %v", err)
+	}
+	firstID := slots["first"][0]
+	paneID := slots["pane"][0]
+
+	// Activate narrow breakpoint (<= 50ch): width becomes $small (12ch).
+	if err := spec.EvaluateBreakpoints(tree, root, ntlayout.NewSize[float32](40, 24)); err != nil {
+		t.Fatalf("EvaluateBreakpoints(40x24): %v", err)
+	}
+	if got := tree.Style(paneID).Size.Width; got != ntlayout.Ch(12) {
+		t.Fatalf("narrow pane width = %+v, want 12ch", got)
+	}
+	if got := tree.Meta(paneID).ActiveVarRefs["width"]; got != "$small" {
+		t.Fatalf("narrow ActiveVarRefs[width] = %q, want $small", got)
+	}
+
+	// RebindVars restores base styles without breakpoints and must synchronize ActiveVarRefs
+	// back to "$w" (20ch) instead of leaving stale "$small" (12ch).
+	if err := spec.RebindVars(tree, root); err != nil {
+		t.Fatalf("RebindVars: %v", err)
+	}
+	if got := tree.Style(paneID).Size.Width; got != ntlayout.Ch(20) {
+		t.Fatalf("rebound pane width = %+v, want 20ch", got)
+	}
+	if got := tree.Meta(paneID).ActiveVarRefs["width"]; got != "$w" {
+		t.Fatalf("rebound ActiveVarRefs[width] = %q, want $w", got)
+	}
+
+	// Verify atomicity on error: setting $w="-3ch" passes first.margin ("0 $w") and fails
+	// pane.padding ("0 $w"), so neither first.Margin nor pane.ActiveVarRefs may mutate.
+	tree.SetVar("$w", "-3ch")
+	if err := spec.RebindVars(tree, root); err == nil {
+		t.Fatal("expected RebindVars error for negative padding var")
+	}
+	if got := tree.Style(firstID).Margin.Left; got != ntlayout.Ch(20) {
+		t.Fatalf("first.Margin.Left partially mutated on failed RebindVars: %+v, want 20ch", got)
+	}
+	if err := spec.EvaluateBreakpoints(tree, root, ntlayout.NewSize[float32](40, 24)); err == nil {
+		t.Fatal("expected EvaluateBreakpoints error for negative padding var")
+	}
+	if got := tree.Style(firstID).Margin.Left; got != ntlayout.Ch(20) {
+		t.Fatalf("first.Margin.Left partially mutated on failed EvaluateBreakpoints: %+v, want 20ch", got)
+	}
+	if got := tree.Meta(paneID).ActiveVarRefs["width"]; got != "$w" {
+		t.Fatalf("pane.ActiveVarRefs[width] mutated on failed EvaluateBreakpoints: %q, want $w", got)
+	}
+}
