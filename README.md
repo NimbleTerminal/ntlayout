@@ -46,13 +46,11 @@ Requires Go 1.26.8 or later.
 go get nimbleterminal.dev/ntlayout@latest
 ```
 
-To build `ntlayout/term` or `ntlayout/px` for `GOOS=js GOARCH=wasm` or match
-NimbleTerminal's vector outline renderer, include the same `replace` directives
-in your application's `go.mod` (Go does not inherit replacements from
-dependencies):
+To match `ntlayout/px` and `nttypeset`'s SVG glyph outline renderer, include
+the same `replace` directive in your application's `go.mod` (Go does not
+inherit replacements from dependencies):
 
 ```go
-replace charm.land/bubbletea/v2 => github.com/neomantra/bubbletea/v2 v2.0.0-20261020122444-536722b0bdb6
 replace github.com/srwiley/rasterx => github.com/neomantra/rasterx v0.1.1
 ```
 

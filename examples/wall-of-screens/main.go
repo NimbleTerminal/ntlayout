@@ -219,7 +219,7 @@ func (w *wallEngine) Render(mode surfaceMode, yaw, pitch float64, width, height 
 	}
 
 	cam := nt3d.DefaultCamera().LookAt(camPos, lookTarget)
-	cam.YFOV = 52.0 * math.Pi / 180.0
+	cam.FOV = 52
 
 	frm, err := scene.Frame(cam, width, height)
 	if err != nil {
@@ -645,9 +645,11 @@ func buildUnitQuad(tex *nt3d.Texture) nt3d.Geometry {
 		},
 		Indices: []uint32{0, 1, 2, 0, 2, 3},
 		Material: &nt3d.Material{
-			Texture:   tex,
-			Specular:  0.2,
-			Shininess: 24,
+			Texture: tex,
+			Phong: nt3d.PhongStyle{
+				Specular:  0.2,
+				Shininess: 24,
+			},
 		},
 	}
 }
