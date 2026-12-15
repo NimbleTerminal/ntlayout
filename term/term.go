@@ -513,13 +513,18 @@ func Render(solved Solved, opts RenderOptions) string {
 			if r.Empty() || hl.Glyph == "" {
 				continue
 			}
-			cell := hl.Style.Render(hl.Glyph)
-			for y := r.Y; y < r.Y+r.Height; y++ {
-				for x := r.X; x < r.X+r.Width; x++ {
-					layers = append(layers, lipgloss.NewLayer(cell).X(x).Y(y).Z(z))
-					z++
-				}
+			rowStr := hl.Style.Render(strings.Repeat(hl.Glyph, r.Width))
+			if r.Height == 1 {
+				layers = append(layers, lipgloss.NewLayer(rowStr).X(r.X).Y(r.Y).Z(z))
+				z++
+				continue
 			}
+			rowsSlice := make([]string, r.Height)
+			for i := range rowsSlice {
+				rowsSlice[i] = rowStr
+			}
+			layers = append(layers, lipgloss.NewLayer(strings.Join(rowsSlice, "\n")).X(r.X).Y(r.Y).Z(z))
+			z++
 		}
 	}
 
@@ -625,18 +630,37 @@ func appendSingleBoxBorder(layers []*lipgloss.Layer, cols, rows int, box NodeBox
 }
 
 func appendMergedBorders(layers []*lipgloss.Layer, cols, rows int, mask []uint8, glyphs BorderGlyphs, style lipgloss.Style, z *int) []*lipgloss.Layer {
+	var run strings.Builder
 	for y := range rows {
-		for x := range cols {
+		x := 0
+		for x < cols {
 			m := mask[y*cols+x]
 			if m == 0 {
+				x++
 				continue
 			}
 			ch := maskToGlyph(m, glyphs)
 			if ch == "" {
+				x++
 				continue
 			}
-			rendered := style.Render(ch)
-			layers = append(layers, lipgloss.NewLayer(rendered).X(x).Y(y).Z(*z))
+			startX := x
+			run.Reset()
+			run.WriteString(ch)
+			x++
+			for x < cols {
+				nm := mask[y*cols+x]
+				if nm == 0 {
+					break
+				}
+				nch := maskToGlyph(nm, glyphs)
+				if nch == "" {
+					break
+				}
+				run.WriteString(nch)
+				x++
+			}
+			layers = append(layers, lipgloss.NewLayer(style.Render(run.String())).X(startX).Y(y).Z(*z))
 			*z++
 		}
 	}
