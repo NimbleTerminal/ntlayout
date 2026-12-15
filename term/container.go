@@ -6,6 +6,7 @@ package term
 import (
 	"image"
 	"slices"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -50,34 +51,53 @@ type Container struct {
 	scroll    map[ntlayout.NodeID]image.Point
 	applied   map[string]BoundsMsg
 
-	focusedSlot  string
-	cols         int
-	rows         int
-	hasSize      bool
-	dirtySolve   bool
-	solved       Solved
-	borderGlyphs BorderGlyphs
-	borderStyle  lipgloss.Style
-	mergeBorders bool
-	altScreen    bool
-	mouseMode    tea.MouseMode
+	focusedSlot       string
+	capturedMouseSlot string
+	cols              int
+	rows              int
+	hasSize           bool
+	dirtySolve        bool
+	solved            Solved
+	borderGlyphs      BorderGlyphs
+	borderStyle       lipgloss.Style
+	mergeBorders      bool
+	altScreen         bool
+	mouseMode         tea.MouseMode
+
+	splitters           []Splitter
+	splitterOverrides   map[string]bool
+	activeSplitter      int
+	hoveredSplitter     int
+	dragStartMouse      image.Point
+	dragStartCells      int
+	dragLastCells       int
+	lastSplitClickIdx   int
+	lastSplitClickTime  time.Time
+	splitterHoverStyle  lipgloss.Style
+	splitterActiveStyle lipgloss.Style
 }
 
 // NewContainer constructs a [Container] around an existing [ntlayout.ArenaTree].
 func NewContainer(tree *ntlayout.ArenaTree, root ntlayout.NodeID) *Container {
 	c := &Container{
-		tree:         tree,
-		root:         root,
-		slotToNode:   make(map[string]ntlayout.NodeID),
-		idToNode:     make(map[string]ntlayout.NodeID),
-		nodeToSlot:   make(map[ntlayout.NodeID]string),
-		models:       make(map[string]tea.Model),
-		renderers:    make(map[string]SlotRenderer),
-		scroll:       make(map[ntlayout.NodeID]image.Point),
-		applied:      make(map[string]BoundsMsg),
-		dirtySolve:   true,
-		borderGlyphs: BorderLight,
-		mouseMode:    tea.MouseModeCellMotion,
+		tree:                tree,
+		root:                root,
+		slotToNode:          make(map[string]ntlayout.NodeID),
+		idToNode:            make(map[string]ntlayout.NodeID),
+		nodeToSlot:          make(map[ntlayout.NodeID]string),
+		models:              make(map[string]tea.Model),
+		renderers:           make(map[string]SlotRenderer),
+		scroll:              make(map[ntlayout.NodeID]image.Point),
+		applied:             make(map[string]BoundsMsg),
+		splitterOverrides:   make(map[string]bool),
+		dirtySolve:          true,
+		borderGlyphs:        BorderLight,
+		mouseMode:           tea.MouseModeCellMotion,
+		activeSplitter:      -1,
+		hoveredSplitter:     -1,
+		lastSplitClickIdx:   -1,
+		splitterHoverStyle:  lipgloss.NewStyle().Foreground(lipgloss.Color("#38BDF8")),
+		splitterActiveStyle: lipgloss.NewStyle().Foreground(lipgloss.Color("#F59E0B")).Bold(true),
 	}
 	c.indexSlots()
 	return c
@@ -148,15 +168,6 @@ func (c *Container) Solved() Solved {
 // NodeForSlot looks up the [ntlayout.NodeID] bound to slot.
 func (c *Container) NodeForSlot(slot string) (ntlayout.NodeID, bool) {
 	id, ok := c.slotToNode[slot]
-	return id, ok
-}
-
-// NodeByID looks up a [ntlayout.NodeID] by slot name or declarative node ID.
-func (c *Container) NodeByID(name string) (ntlayout.NodeID, bool) {
-	if id, ok := c.slotToNode[name]; ok {
-		return id, true
-	}
-	id, ok := c.idToNode[name]
 	return id, ok
 }
 
@@ -267,6 +278,9 @@ func (c *Container) SetVar(name, val string) (tea.Cmd, error) {
 		}
 		return nil, evalErr
 	}
+	if c.hasSplitterForVar(name) {
+		c.splitterOverrides[name] = true
+	}
 	c.dirtySolve = true
 	return c.syncChildBounds(), nil
 }
@@ -278,11 +292,19 @@ func (c *Container) Resize(cols, rows int) tea.Cmd {
 	c.cols = max(0, cols)
 	c.rows = max(0, rows)
 	c.hasSize = true
+	c.activeSplitter = -1
+	c.hoveredSplitter = -1
+	c.lastSplitClickIdx = -1
 	c.dirtySolve = true
 	if c.tree != nil && c.tree.Valid(c.root) {
 		_ = spec.EvaluateBreakpoints(c.tree, c.root, ntlayout.NewSize(float32(c.cols), float32(c.rows)))
 	}
-	return c.syncChildBounds()
+	reclampCmds := c.reclampSplitters()
+	boundsCmd := c.syncChildBounds()
+	if len(reclampCmds) == 0 {
+		return boundsCmd
+	}
+	return tea.Batch(append(reclampCmds, boundsCmd)...)
 }
 
 // Init implements [tea.Model].
@@ -310,6 +332,29 @@ func (c *Container) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.MouseMsg:
 		c.ensureSolved()
+		if len(c.splitters) > 0 {
+			if handled, scmd := c.handleSplitterMouse(m); handled {
+				return c, scmd
+			}
+		}
+
+		if c.capturedMouseSlot != "" {
+			slot := c.capturedMouseSlot
+			if _, isRelease := m.(tea.MouseReleaseMsg); isRelease {
+				c.capturedMouseSlot = ""
+			}
+			if child, hasModel := c.models[slot]; hasModel {
+				if id, ok := c.slotToNode[slot]; ok {
+					content, _ := c.solved.ContentRect(id)
+					localMsg := TranslateMouse(m, -content.X, -content.Y)
+					next, cmd := child.Update(localMsg)
+					c.models[slot] = next
+					return c, cmd
+				}
+			}
+			c.capturedMouseSlot = ""
+		}
+
 		ev := m.Mouse()
 		hits := c.solved.HitTest(ev.X, ev.Y)
 		for _, id := range hits {
@@ -321,8 +366,11 @@ func (c *Container) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !hasModel {
 				continue
 			}
-			if _, isClick := msg.(tea.MouseClickMsg); isClick {
+			if _, isClick := m.(tea.MouseClickMsg); isClick {
 				c.focusedSlot = slot
+				if ev.Button == tea.MouseLeft {
+					c.capturedMouseSlot = slot
+				}
 			}
 			content, _ := c.solved.ContentRect(id)
 			localMsg := TranslateMouse(m, -content.X, -content.Y)
@@ -380,6 +428,7 @@ func (c *Container) RenderString() string {
 		BorderGlyphs: c.borderGlyphs,
 		BorderStyle:  c.borderStyle,
 		MergeBorders: c.mergeBorders,
+		Highlights:   c.splitterHighlights(),
 	})
 }
 

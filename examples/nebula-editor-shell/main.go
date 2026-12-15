@@ -89,13 +89,11 @@ type shellApp struct {
 	cols           int
 	rows           int
 	rightCols      int
-	dragging       bool
 	abCompare      bool
 	showDock       bool
 	outputNode     ntlayout.NodeID
 	outputBNode    ntlayout.NodeID
 	paramsDockNode ntlayout.NodeID
-	splitterNode   ntlayout.NodeID
 }
 
 func newShellApp() (*shellApp, error) {
@@ -112,7 +110,17 @@ func newShellApp() (*shellApp, error) {
 		lipgloss.NewStyle().Foreground(lipgloss.Color("#334155")),
 		false,
 	)
-	ctr.SetViewOptions(true, tea.MouseModeCellMotion)
+	ctr.SetViewOptions(true, tea.MouseModeAllMotion)
+	ctr.BindSplitter(term.Splitter{
+		Target:     "splitter",
+		Edge:       term.EdgeGutter,
+		Measure:    "viewer",
+		Axis:       term.AxisHorizontal,
+		Invert:     true,
+		Var:        "$right-pane",
+		MinCells:   28,
+		MaxReserve: 44,
+	})
 
 	app := &shellApp{
 		ctr:      ctr,
@@ -128,8 +136,6 @@ func newShellApp() (*shellApp, error) {
 			app.outputBNode = id
 		case "params-dock":
 			app.paramsDockNode = id
-		case "splitter":
-			app.splitterNode = id
 		}
 	}
 
@@ -147,16 +153,10 @@ func newShellApp() (*shellApp, error) {
 	})
 
 	ctr.SetSlotRenderer("splitter", func(r term.CellRect) string {
-		glyph := "│"
-		col := "#334155"
-		if app.dragging {
-			glyph = "┃"
-			col = "#38BDF8"
-		}
-		st := lipgloss.NewStyle().Foreground(lipgloss.Color(col))
+		st := lipgloss.NewStyle().Foreground(lipgloss.Color("#334155"))
 		lines := make([]string, r.Height)
 		for i := range lines {
-			lines[i] = st.Render(glyph)
+			lines[i] = st.Render("│")
 		}
 		return strings.Join(lines, "\n")
 	})
@@ -292,23 +292,13 @@ func (a *shellApp) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, a.ctr.Resize(m.Width, m.Height)
 
-	case tea.MouseClickMsg:
-		hits := a.ctr.Solved().HitTest(m.X, m.Y)
-		if len(hits) > 0 && hits[0] == a.splitterNode {
-			a.dragging = true
-			return a, nil
+	case term.SplitterChangedMsg:
+		if m.Reset {
+			a.rightCols = 0
+		} else {
+			a.rightCols = m.Cells
 		}
-
-	case tea.MouseMotionMsg:
-		if a.dragging && a.cols >= 76 {
-			return a, a.setRightCols(a.cols - m.X - 1)
-		}
-
-	case tea.MouseReleaseMsg:
-		if a.dragging {
-			a.dragging = false
-			return a, nil
-		}
+		return a, nil
 
 	case tea.KeyPressMsg:
 		switch m.String() {

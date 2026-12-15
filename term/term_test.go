@@ -267,6 +267,869 @@ func TestContainerStudioShellBreakpointsSplitterAndRouting(t *testing.T) {
 	}
 }
 
+func TestContainerBorderAndGutterSplitters(t *testing.T) {
+	const splitSpec = `{
+		"ntlayout": "1",
+		"id": "border-splitters",
+		"vars": {
+			"$top-h": "6row",
+			"$left-w": "minmax(20ch, 40%)",
+			"$bottom-h": "6row"
+		},
+		"root": {
+			"display": "grid",
+			"width": "100%",
+			"height": "100%",
+			"rows": "$top-h 1fr",
+			"children": [
+				{ "id": "header", "slot": "header", "border": "1ch" },
+				{
+					"id": "body",
+					"display": "grid",
+					"columns": "$left-w 1fr",
+					"breakpoints": [
+						{ "when": { "max-width": "60ch" }, "columns": "1fr", "rows": "1fr 1fr" }
+					],
+					"children": [
+						{ "id": "left", "slot": "left", "border": "1ch" },
+						{
+							"id": "right-stack",
+							"display": "grid",
+							"rows": "1fr $bottom-h",
+							"children": [
+								{ "id": "main", "slot": "main", "border": "1ch" },
+								{ "id": "footer", "slot": "footer", "border": "1ch" }
+							]
+						}
+					]
+				}
+			]
+		}
+	}`
+
+	doc, err := spec.ParseJSON([]byte(splitSpec))
+	if err != nil {
+		t.Fatalf("ParseJSON: %v", err)
+	}
+	ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec: %v", err)
+	}
+	ctr.SetBorderOptions(term.BorderRounded, lipgloss.NewStyle(), true)
+
+	headerM := &slotRecorderModel{name: "HD"}
+	leftM := &slotRecorderModel{name: "LF"}
+	mainM := &slotRecorderModel{name: "MN"}
+	footerM := &slotRecorderModel{name: "FT"}
+	ctr.SetSlotModel("header", headerM)
+	ctr.SetSlotModel("left", leftM)
+	ctr.SetSlotModel("main", mainM)
+	ctr.SetSlotModel("footer", footerM)
+
+	ctr.BindSplitter(term.Splitter{
+		Target:     "header",
+		Edge:       term.EdgeBottom,
+		Var:        "$top-h",
+		MinCells:   4,
+		MaxReserve: 12,
+	})
+	ctr.BindSplitter(term.Splitter{
+		Target:     "left",
+		Edge:       term.EdgeRight,
+		Var:        "$left-w",
+		MinCells:   16,
+		MaxReserve: 30,
+	})
+	ctr.BindSplitter(term.Splitter{
+		Target:     "footer",
+		Edge:       term.EdgeTop,
+		Var:        "$bottom-h",
+		MinCells:   4,
+		MaxReserve: 8,
+	})
+
+	// Solve at 100x30: header Outer = {0,0,100,6}, left Outer = {0,6,40,24}, footer Outer = {40,24,60,6}.
+	ctr.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	if leftM.lastBounds.Outer.Width != 40 {
+		t.Fatalf("initial left width = %d, want 40", leftM.lastBounds.Outer.Width)
+	}
+
+	// 1. Hover over adjacent right border column (X=40, touching left's X=39 right border) highlights vertical bar.
+	ctr.Update(tea.MouseMotionMsg{X: 40, Y: 14})
+	if !strings.Contains(ansi.Strip(ctr.RenderString()), "┃") {
+		t.Fatal("expected heavy splitter highlight glyph ┃ on hover")
+	}
+
+	// 2. Click at X=40, drag right to X=52 (+12 cols), clamp at MaxReserve (100-30=70) when dragged to X=95.
+	ctr.Update(tea.MouseClickMsg{X: 40, Y: 14, Button: tea.MouseLeft})
+	if v, active := ctr.ActiveSplitter(); !active || v != "$left-w" {
+		t.Fatalf("ActiveSplitter = (%q, %v), want ($left-w, true)", v, active)
+	}
+	_, dragCmd := ctr.Update(tea.MouseMotionMsg{X: 52, Y: 14, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 52 {
+		t.Fatalf("dragged left width = %d, want 52", leftM.lastBounds.Outer.Width)
+	}
+	if dragCmd == nil {
+		t.Fatal("expected non-nil command batch from splitter drag")
+	}
+
+	// Drag past max (X=95 -> clamped to 70).
+	ctr.Update(tea.MouseMotionMsg{X: 95, Y: 14, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 70 {
+		t.Fatalf("clamped max left width = %d, want 70", leftM.lastBounds.Outer.Width)
+	}
+	ctr.Update(tea.MouseReleaseMsg{X: 95, Y: 14, Button: tea.MouseLeft})
+	if _, active := ctr.ActiveSplitter(); active {
+		t.Fatal("expected ActiveSplitter=false after MouseReleaseMsg")
+	}
+
+	// 3. Double-click on the moved border (now at X=69..70) resets "$left-w" to default "minmax(20ch, 40%)" -> 40!
+	ctr.Update(tea.MouseClickMsg{X: 69, Y: 14, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 69, Y: 14, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseClickMsg{X: 69, Y: 14, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 69, Y: 14, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 40 {
+		t.Fatalf("left width after double-click reset = %d, want 40", leftM.lastBounds.Outer.Width)
+	}
+
+	// 4. Drag footer's EdgeTop upward (Y=24 -> Y=20, delta=-4, inverted -> +4 rows -> height=10).
+	ctr.Update(tea.MouseClickMsg{X: 60, Y: 24, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseMotionMsg{X: 60, Y: 20, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 60, Y: 20, Button: tea.MouseLeft})
+	if footerM.lastBounds.Outer.Height != 10 {
+		t.Fatalf("footer height after upward EdgeTop drag = %d, want 10", footerM.lastBounds.Outer.Height)
+	}
+
+	// 5. Under narrow <60ch breakpoint (50x30), left fills 100% width so EdgeRight auto-disables.
+	ctr.Update(tea.WindowSizeMsg{Width: 50, Height: 30})
+	ctr.Update(tea.MouseClickMsg{X: 49, Y: 10, Button: tea.MouseLeft})
+	if _, active := ctr.ActiveSplitter(); active {
+		t.Fatal("expected EdgeRight splitter to auto-disable when stacked at 100% width under breakpoint")
+	}
+}
+
+func TestSplitterDefaultMaxReserveKeepsHandleReachable(t *testing.T) {
+	const specJSON = `{
+		"ntlayout": "1",
+		"vars": {
+			"$top-h": "6row",
+			"$left-w": "40ch",
+			"$right-w": "20ch",
+			"$bottom-h": "6row"
+		},
+		"root": {
+			"display": "grid",
+			"width": "100%",
+			"height": "100%",
+			"rows": "$top-h 1fr $bottom-h",
+			"children": [
+				{ "id": "header", "slot": "header", "border": "1ch" },
+				{
+					"id": "body",
+					"display": "grid",
+					"columns": "$left-w 1fr $right-w",
+					"children": [
+						{ "id": "left", "slot": "left", "border": "1ch" },
+						{ "id": "center", "slot": "center", "border": "1ch" },
+						{ "id": "right", "slot": "right", "border": "1ch" }
+					]
+				},
+				{ "id": "footer", "slot": "footer", "border": "1ch" }
+			]
+		}
+	}`
+
+	doc, err := spec.ParseJSON([]byte(specJSON))
+	if err != nil {
+		t.Fatalf("ParseJSON: %v", err)
+	}
+	ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec: %v", err)
+	}
+
+	headerM := &slotRecorderModel{name: "HD"}
+	leftM := &slotRecorderModel{name: "LF"}
+	rightM := &slotRecorderModel{name: "RT"}
+	footerM := &slotRecorderModel{name: "FT"}
+	ctr.SetSlotModel("header", headerM)
+	ctr.SetSlotModel("left", leftM)
+	ctr.SetSlotModel("right", rightM)
+	ctr.SetSlotModel("footer", footerM)
+
+	// Zero-value MaxReserve (0) on all four border-edge splitters.
+	ctr.BindSplitter(term.Splitter{Target: "left", Edge: term.EdgeRight, Var: "$left-w"})
+	ctr.BindSplitter(term.Splitter{Target: "right", Edge: term.EdgeLeft, Var: "$right-w"})
+	ctr.BindSplitter(term.Splitter{Target: "header", Edge: term.EdgeBottom, Var: "$top-h"})
+	ctr.BindSplitter(term.Splitter{Target: "footer", Edge: term.EdgeTop, Var: "$bottom-h"})
+
+	ctr.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	// 1. Drag left's EdgeRight past 100 columns (X=39 -> X=120) with default MaxReserve: 0.
+	// With right=20ch fixed and default reserve=4, left clamps so its right border remains
+	// strictly interior (< 100) and reachable after release.
+	ctr.Update(tea.MouseClickMsg{X: 39, Y: 12, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseMotionMsg{X: 120, Y: 12, Button: tea.MouseLeft})
+	clampedW := leftM.lastBounds.Outer.Width
+	if clampedW >= 100 || clampedW != 96 {
+		t.Fatalf("left width at full rightward drag = %d, want 96 (< 100)", clampedW)
+	}
+	if v, active := ctr.ActiveSplitter(); !active || v != "$left-w" {
+		t.Fatalf("splitter became inactive mid-drag at full extension: (%q, %v)", v, active)
+	}
+	ctr.Update(tea.MouseReleaseMsg{X: 120, Y: 12, Button: tea.MouseLeft})
+
+	// Re-grab the clamped border at X = clampedW-1 and drag back to 30ch.
+	grabX := leftM.lastBounds.Outer.X + leftM.lastBounds.Outer.Width - 1
+	ctr.Update(tea.MouseClickMsg{X: grabX, Y: 12, Button: tea.MouseLeft})
+	if v, active := ctr.ActiveSplitter(); !active || v != "$left-w" {
+		t.Fatalf("expected clamped EdgeRight handle at X=%d to remain reachable, got (%q, %v)", grabX, v, active)
+	}
+	ctr.Update(tea.MouseMotionMsg{X: grabX - (clampedW - 30), Y: 12, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 29, Y: 12, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 30 {
+		t.Fatalf("left width after dragging back from max = %d, want 30", leftM.lastBounds.Outer.Width)
+	}
+
+	// 2. Drag header's EdgeBottom past 30 rows (Y=5 -> Y=50), release, and drag back to 8 rows.
+	ctr.Update(tea.MouseClickMsg{X: 50, Y: 5, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseMotionMsg{X: 50, Y: 50, Button: tea.MouseLeft})
+	clampedH := headerM.lastBounds.Outer.Height
+	if clampedH >= 30 || clampedH != 26 {
+		t.Fatalf("header height at full downward drag = %d, want 26 (< 30)", clampedH)
+	}
+	ctr.Update(tea.MouseReleaseMsg{X: 50, Y: 50, Button: tea.MouseLeft})
+
+	grabY := headerM.lastBounds.Outer.Y + headerM.lastBounds.Outer.Height - 1
+	ctr.Update(tea.MouseClickMsg{X: 50, Y: grabY, Button: tea.MouseLeft})
+	if v, active := ctr.ActiveSplitter(); !active || v != "$top-h" {
+		t.Fatalf("expected clamped EdgeBottom handle at Y=%d to remain reachable, got (%q, %v)", grabY, v, active)
+	}
+	ctr.Update(tea.MouseMotionMsg{X: 50, Y: grabY - (clampedH - 8), Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 50, Y: 7, Button: tea.MouseLeft})
+	if headerM.lastBounds.Outer.Height != 8 {
+		t.Fatalf("header height after dragging back from max = %d, want 8", headerM.lastBounds.Outer.Height)
+	}
+
+	// 3. Drag right's EdgeLeft past X=0 (X=80 -> X=-30), release, and drag back to 24ch.
+	rightGrabX := rightM.lastBounds.Outer.X
+	ctr.Update(tea.MouseClickMsg{X: rightGrabX, Y: 12, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseMotionMsg{X: -30, Y: 12, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: -30, Y: 12, Button: tea.MouseLeft})
+	if rightM.lastBounds.Outer.X <= 0 {
+		t.Fatalf("expected EdgeLeft to stay strictly > 0, got Outer=%+v", rightM.lastBounds.Outer)
+	}
+	rightClampedW := rightM.lastBounds.Outer.Width
+	rightGrabX = rightM.lastBounds.Outer.X
+	ctr.Update(tea.MouseClickMsg{X: rightGrabX, Y: 12, Button: tea.MouseLeft})
+	if v, active := ctr.ActiveSplitter(); !active || v != "$right-w" {
+		t.Fatalf("expected clamped EdgeLeft handle at X=%d to remain reachable, got (%q, %v)", rightGrabX, v, active)
+	}
+	ctr.Update(tea.MouseMotionMsg{X: rightGrabX + (rightClampedW - 24), Y: 12, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 76, Y: 12, Button: tea.MouseLeft})
+	if rightM.lastBounds.Outer.Width != 24 {
+		t.Fatalf("right width after dragging back from max = %d, want 24", rightM.lastBounds.Outer.Width)
+	}
+
+	// 4. Drag footer's EdgeTop past Y=0 (Y=24 -> Y=-20), release, and drag back to 5 rows.
+	footerGrabY := footerM.lastBounds.Outer.Y
+	ctr.Update(tea.MouseClickMsg{X: 50, Y: footerGrabY, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseMotionMsg{X: 50, Y: -20, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 50, Y: -20, Button: tea.MouseLeft})
+	if footerM.lastBounds.Outer.Y <= 0 {
+		t.Fatalf("expected EdgeTop to stay strictly > 0, got Outer=%+v", footerM.lastBounds.Outer)
+	}
+	footerClampedH := footerM.lastBounds.Outer.Height
+	footerGrabY = footerM.lastBounds.Outer.Y
+	ctr.Update(tea.MouseClickMsg{X: 50, Y: footerGrabY, Button: tea.MouseLeft})
+	if v, active := ctr.ActiveSplitter(); !active || v != "$bottom-h" {
+		t.Fatalf("expected clamped EdgeTop handle at Y=%d to remain reachable, got (%q, %v)", footerGrabY, v, active)
+	}
+	ctr.Update(tea.MouseMotionMsg{X: 50, Y: footerGrabY + (footerClampedH - 5), Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 50, Y: 25, Button: tea.MouseLeft})
+	if footerM.lastBounds.Outer.Height != 5 {
+		t.Fatalf("footer height after dragging back from max = %d, want 5", footerM.lastBounds.Outer.Height)
+	}
+}
+
+func TestSplitterConsecutiveDragsWithinDoubleClickWindowDoNotReset(t *testing.T) {
+	const specJSON = `{
+		"ntlayout": "1",
+		"vars": { "$left-w": "40ch" },
+		"root": {
+			"display": "grid",
+			"width": "100%",
+			"height": "100%",
+			"columns": "$left-w 1fr",
+			"children": [
+				{ "id": "left", "slot": "left", "border": "1ch" },
+				{ "id": "right", "slot": "right", "border": "1ch" }
+			]
+		}
+	}`
+
+	doc, err := spec.ParseJSON([]byte(specJSON))
+	if err != nil {
+		t.Fatalf("ParseJSON: %v", err)
+	}
+	ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec: %v", err)
+	}
+	leftM := &slotRecorderModel{name: "LF"}
+	ctr.SetSlotModel("left", leftM)
+	ctr.BindSplitter(term.Splitter{
+		Target: "left",
+		Edge:   term.EdgeRight,
+		Var:    "$left-w",
+	})
+	ctr.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	// First drag: 40ch -> 50ch.
+	ctr.Update(tea.MouseClickMsg{X: 39, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseMotionMsg{X: 49, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 49, Y: 10, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 50 {
+		t.Fatalf("left width after first drag = %d, want 50", leftM.lastBounds.Outer.Width)
+	}
+
+	// Second drag started immediately (< 400 ms after first click) must NOT reset to 40ch.
+	ctr.Update(tea.MouseClickMsg{X: 49, Y: 10, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 50 {
+		t.Fatalf("second drag click triggered unexpected double-click reset to %d, want 50", leftM.lastBounds.Outer.Width)
+	}
+	if v, active := ctr.ActiveSplitter(); !active || v != "$left-w" {
+		t.Fatalf("expected second drag to be active, got (%q, %v)", v, active)
+	}
+	ctr.Update(tea.MouseMotionMsg{X: 59, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 59, Y: 10, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 60 {
+		t.Fatalf("left width after second drag = %d, want 60", leftM.lastBounds.Outer.Width)
+	}
+
+	// A genuine stationary double-click (no drag motion) at X=59 DOES reset back to 40ch.
+	ctr.Update(tea.MouseClickMsg{X: 59, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 59, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseClickMsg{X: 59, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 59, Y: 10, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 40 {
+		t.Fatalf("left width after stationary double-click = %d, want 40", leftM.lastBounds.Outer.Width)
+	}
+}
+
+func TestSplitterDoesNotInterceptAdjacentUnborderedChildClicks(t *testing.T) {
+	const specJSON = `{
+		"ntlayout": "1",
+		"vars": { "$left-w": "40ch" },
+		"root": {
+			"display": "grid",
+			"width": "100%",
+			"height": "100%",
+			"columns": "$left-w 1fr",
+			"children": [
+				{ "id": "left", "slot": "left", "border": "1ch" },
+				{
+					"id": "right-stack",
+					"display": "grid",
+					"rows": "10row 1fr",
+					"children": [
+						{ "id": "top-right", "slot": "top-right" },
+						{ "id": "bot-right", "slot": "bot-right", "border": "1ch" }
+					]
+				}
+			]
+		}
+	}`
+
+	doc, err := spec.ParseJSON([]byte(specJSON))
+	if err != nil {
+		t.Fatalf("ParseJSON: %v", err)
+	}
+	ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec: %v", err)
+	}
+	leftM := &slotRecorderModel{name: "LF"}
+	topM := &slotRecorderModel{name: "TR"}
+	botM := &slotRecorderModel{name: "BR"}
+	ctr.SetSlotModel("left", leftM)
+	ctr.SetSlotModel("top-right", topM)
+	ctr.SetSlotModel("bot-right", botM)
+	ctr.BindSplitter(term.Splitter{Target: "left", Edge: term.EdgeRight, Var: "$left-w"})
+	ctr.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	// At midpoint Y=15, X=40 is bot-right's left border, whereas at Y=3, X=40 is
+	// top-right's unbordered child content. Clicking (40, 3) MUST go to top-right
+	// rather than starting a splitter drag!
+	ctr.Update(tea.MouseClickMsg{X: 40, Y: 3, Button: tea.MouseLeft})
+	if _, active := ctr.ActiveSplitter(); active {
+		t.Fatal("click inside unbordered neighbor content (40, 3) unexpectedly activated splitter")
+	}
+	if ctr.FocusedSlot() != "top-right" {
+		t.Fatalf("focused slot = %q, want top-right", ctr.FocusedSlot())
+	}
+	if topM.lastMouse == nil || topM.lastMouse.X != 0 || topM.lastMouse.Y != 3 {
+		t.Fatalf("top-right local mouse = %+v, want (0, 3)", topM.lastMouse)
+	}
+	ctr.Update(tea.MouseMotionMsg{X: 55, Y: 3, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 55, Y: 3, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 40 {
+		t.Fatalf("left width changed during child drag = %d, want 40", leftM.lastBounds.Outer.Width)
+	}
+
+	// Clicking (40, 18) on bot-right's actual left border DOES activate the splitter.
+	ctr.Update(tea.MouseClickMsg{X: 40, Y: 18, Button: tea.MouseLeft})
+	if v, active := ctr.ActiveSplitter(); !active || v != "$left-w" {
+		t.Fatalf("click on bordered neighbor border (40, 18) did not activate splitter: (%q, %v)", v, active)
+	}
+	ctr.Update(tea.MouseMotionMsg{X: 50, Y: 18, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 50, Y: 18, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 50 {
+		t.Fatalf("left width after border drag = %d, want 50", leftM.lastBounds.Outer.Width)
+	}
+}
+
+func TestSplitterReclampsInteractiveOverrideOnViewportShrink(t *testing.T) {
+	const specJSON = `{
+		"ntlayout": "1",
+		"vars": { "$left-w": "40ch" },
+		"root": {
+			"display": "grid",
+			"width": "100%",
+			"height": "100%",
+			"columns": "$left-w 1fr",
+			"breakpoints": [
+				{ "when": { "max-width": "50ch" }, "columns": "1fr", "rows": "1fr 1fr" }
+			],
+			"children": [
+				{ "id": "left", "slot": "left", "border": "1ch" },
+				{ "id": "right", "slot": "right", "border": "1ch" }
+			]
+		}
+	}`
+
+	doc, err := spec.ParseJSON([]byte(specJSON))
+	if err != nil {
+		t.Fatalf("ParseJSON: %v", err)
+	}
+	ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec: %v", err)
+	}
+	leftM := &slotRecorderModel{name: "LF"}
+	ctr.SetSlotModel("left", leftM)
+	ctr.BindSplitter(term.Splitter{Target: "left", Edge: term.EdgeRight, Var: "$left-w"})
+
+	// 1. At 100x30, drag left pane to 90 columns.
+	ctr.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	ctr.Update(tea.MouseClickMsg{X: 39, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseMotionMsg{X: 89, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 89, Y: 10, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 90 {
+		t.Fatalf("left width at 100 cols = %d, want 90", leftM.lastBounds.Outer.Width)
+	}
+
+	// 2. Shrink viewport from 100 to 80 columns: $left-w reclamps to 76ch (80 - 4)
+	// so the handle stays visible and reachable instead of stranding at 90ch.
+	ctr.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
+	if leftM.lastBounds.Outer.Width != 76 {
+		t.Fatalf("left width after shrinking viewport to 80 cols = %d, want 76", leftM.lastBounds.Outer.Width)
+	}
+	grabX := leftM.lastBounds.Outer.X + leftM.lastBounds.Outer.Width - 1
+	ctr.Update(tea.MouseClickMsg{X: grabX, Y: 10, Button: tea.MouseLeft})
+	if v, active := ctr.ActiveSplitter(); !active || v != "$left-w" {
+		t.Fatalf("expected reclamped handle at X=%d to be reachable after shrink, got (%q, %v)", grabX, v, active)
+	}
+	ctr.Update(tea.MouseMotionMsg{X: grabX - 30, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: grabX - 30, Y: 10, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 46 {
+		t.Fatalf("left width after dragging reclamped handle = %d, want 46", leftM.lastBounds.Outer.Width)
+	}
+
+	// 3. Shrink below the <50ch stacked breakpoint (40x30) and widen back to 80x30:
+	// the dormant $left-w override (46ch) is preserved rather than clobbered while stacked.
+	ctr.Update(tea.WindowSizeMsg{Width: 40, Height: 30})
+	ctr.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
+	if leftM.lastBounds.Outer.Width != 46 {
+		t.Fatalf("left width after round-trip through stacked breakpoint = %d, want 46", leftM.lastBounds.Outer.Width)
+	}
+}
+
+func TestSplitterHonorsExplicitMaxCellsBelowDefaultMinCells(t *testing.T) {
+	const specJSON = `{
+		"ntlayout": "1",
+		"vars": { "$left-w": "2ch" },
+		"root": {
+			"display": "grid",
+			"width": "100%",
+			"height": "100%",
+			"columns": "$left-w 1fr",
+			"children": [
+				{ "id": "left", "slot": "left", "border": "1ch" },
+				{ "id": "right", "slot": "right", "border": "1ch" }
+			]
+		}
+	}`
+
+	doc, err := spec.ParseJSON([]byte(specJSON))
+	if err != nil {
+		t.Fatalf("ParseJSON: %v", err)
+	}
+	ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec: %v", err)
+	}
+	leftM := &slotRecorderModel{name: "LF"}
+	ctr.SetSlotModel("left", leftM)
+	// Explicit MaxCells: 2 with default MinCells: 0 must never produce a 4-cell pane.
+	ctr.BindSplitter(term.Splitter{
+		Target:   "left",
+		Edge:     term.EdgeRight,
+		Var:      "$left-w",
+		MaxCells: 2,
+	})
+	ctr.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+
+	ctr.Update(tea.MouseClickMsg{X: 1, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseMotionMsg{X: 25, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 25, Y: 10, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 2 {
+		t.Fatalf("left width with MaxCells=2 = %d, want 2", leftM.lastBounds.Outer.Width)
+	}
+}
+
+func TestSplitterGutterReclampsWithPrecedingFixedTracks(t *testing.T) {
+	const specJSON = `{
+		"ntlayout": "1",
+		"vars": { "$w": "40ch" },
+		"root": {
+			"display": "grid",
+			"width": "100%",
+			"height": "100%",
+			"columns": "10ch $w 1ch 1fr",
+			"children": [
+				{ "id": "rail", "slot": "rail" },
+				{ "id": "mid", "slot": "mid", "border": "1ch" },
+				{ "id": "gutter", "slot": "gutter" },
+				{ "id": "right", "slot": "right", "border": "1ch" }
+			]
+		}
+	}`
+
+	doc, err := spec.ParseJSON([]byte(specJSON))
+	if err != nil {
+		t.Fatalf("ParseJSON: %v", err)
+	}
+	ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec: %v", err)
+	}
+	midM := &slotRecorderModel{name: "MD"}
+	gutterM := &slotRecorderModel{name: "GT"}
+	ctr.SetSlotModel("mid", midM)
+	ctr.SetSlotModel("gutter", gutterM)
+	ctr.BindSplitter(term.Splitter{
+		Target:  "gutter",
+		Measure: "mid",
+		Edge:    term.EdgeGutter,
+		Axis:    term.AxisHorizontal,
+		Invert:  false,
+		Var:     "$w",
+	})
+
+	// At 100 columns, drag mid ($w) from 40ch (gutter at X=50) to 75ch (gutter at X=85).
+	ctr.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
+	ctr.Update(tea.MouseClickMsg{X: 50, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseMotionMsg{X: 85, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 85, Y: 10, Button: tea.MouseLeft})
+	if midM.lastBounds.Outer.Width != 75 || gutterM.lastBounds.Outer.X != 85 {
+		t.Fatalf("at 100 cols: mid=%+v gutter=%+v, want width=75 gutter.X=85", midM.lastBounds.Outer, gutterM.lastBounds.Outer)
+	}
+
+	// Shrink viewport to 80 columns: accounting for the 10ch preceding rail and 4-cell
+	// default reserve, $w reclamps to 66ch so gutter lands at X=76 (< 80) and stays reachable.
+	ctr.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if midM.lastBounds.Outer.Width != 66 || gutterM.lastBounds.Outer.X != 76 || !gutterM.lastBounds.Visible {
+		t.Fatalf("at 80 cols: mid=%+v gutter=%+v (vis=%v), want width=66 gutter.X=76 visible",
+			midM.lastBounds.Outer, gutterM.lastBounds.Outer, gutterM.lastBounds.Visible)
+	}
+
+	ctr.Update(tea.MouseClickMsg{X: gutterM.lastBounds.Outer.X, Y: 10, Button: tea.MouseLeft})
+	if v, active := ctr.ActiveSplitter(); !active || v != "$w" {
+		t.Fatalf("expected reclamped gutter at X=%d to be reachable, got (%q, %v)", gutterM.lastBounds.Outer.X, v, active)
+	}
+	ctr.Update(tea.MouseMotionMsg{X: gutterM.lastBounds.Outer.X - 36, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 40, Y: 10, Button: tea.MouseLeft})
+	if midM.lastBounds.Outer.Width != 30 {
+		t.Fatalf("mid width after dragging reclamped gutter = %d, want 30", midM.lastBounds.Outer.Width)
+	}
+}
+
+func TestSplitterBreakpointPrefixVarNameDoesNotClobberDormantOverride(t *testing.T) {
+	const specJSON = `{
+		"ntlayout": "1",
+		"vars": {
+			"$w": "40ch",
+			"$w-small": "20ch"
+		},
+		"root": {
+			"display": "grid",
+			"width": "100%",
+			"height": "100%",
+			"columns": "$w 1fr",
+			"breakpoints": [
+				{ "when": { "max-width": "50ch" }, "columns": "$w-small 1fr" }
+			],
+			"children": [
+				{ "id": "left", "slot": "left", "border": "1ch" },
+				{ "id": "right", "slot": "right", "border": "1ch" }
+			]
+		}
+	}`
+
+	doc, err := spec.ParseJSON([]byte(specJSON))
+	if err != nil {
+		t.Fatalf("ParseJSON: %v", err)
+	}
+	ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec: %v", err)
+	}
+	leftM := &slotRecorderModel{name: "LF"}
+	ctr.SetSlotModel("left", leftM)
+	ctr.BindSplitter(term.Splitter{Target: "left", Edge: term.EdgeRight, Var: "$w"})
+
+	// Drag $w to 46ch at 80 columns.
+	ctr.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	ctr.Update(tea.MouseClickMsg{X: 39, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseMotionMsg{X: 45, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 45, Y: 10, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 46 {
+		t.Fatalf("left width at 80 cols = %d, want 46", leftM.lastBounds.Outer.Width)
+	}
+
+	// Shrink to 40 columns (activates "$w-small 1fr" -> 20ch), attempt to drag the
+	// border 5 columns while $w-small is in control, then widen back to 80:
+	// "$w" is inactive under the breakpoint so the drag must not activate or overwrite $w (46ch).
+	ctr.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+	if leftM.lastBounds.Outer.Width != 20 {
+		t.Fatalf("left width under $w-small breakpoint = %d, want 20", leftM.lastBounds.Outer.Width)
+	}
+	ctr.Update(tea.MouseClickMsg{X: 19, Y: 10, Button: tea.MouseLeft})
+	if _, active := ctr.ActiveSplitter(); active {
+		t.Fatal("expected $w splitter to disable while breakpoint substitutes $w-small")
+	}
+	ctr.Update(tea.MouseMotionMsg{X: 24, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 24, Y: 10, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 20 {
+		t.Fatalf("left width changed during disabled breakpoint drag = %d, want 20", leftM.lastBounds.Outer.Width)
+	}
+
+	ctr.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if leftM.lastBounds.Outer.Width != 46 {
+		t.Fatalf("left width after breakpoint round-trip = %d, want 46", leftM.lastBounds.Outer.Width)
+	}
+}
+
+func TestSplitterFlexBasisLiveDragAndReclamp(t *testing.T) {
+	const raw = `{
+		"ntlayout": "1",
+		"vars": { "$w": "20ch" },
+		"root": {
+			"display": "flex",
+			"width": "100%",
+			"height": "100%",
+			"children": [
+				{
+					"id": "left",
+					"slot": "left",
+					"border": "1ch",
+					"flex-shrink": 0,
+					"flex-basis": "$w"
+				},
+				{
+					"id": "right",
+					"slot": "right",
+					"border": "1ch",
+					"flex-grow": 1
+				}
+			]
+		}
+	}`
+	doc, err := spec.ParseJSON([]byte(raw))
+	if err != nil {
+		t.Fatalf("ParseJSON: %v", err)
+	}
+	ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
+	if err != nil {
+		t.Fatalf("NewContainerFromSpec: %v", err)
+	}
+	leftM := &slotRecorderModel{name: "L"}
+	rightM := &slotRecorderModel{name: "R"}
+	ctr.SetSlotModel("left", leftM)
+	ctr.SetSlotModel("right", rightM)
+	ctr.BindSplitter(term.Splitter{Target: "left", Edge: term.EdgeRight, Var: "$w", Default: "20ch"})
+
+	ctr.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if leftM.lastBounds.Outer.Width != 20 || rightM.lastBounds.Outer.Width != 60 {
+		t.Fatalf("initial widths: left=%d right=%d, want 20 and 60", leftM.lastBounds.Outer.Width, rightM.lastBounds.Outer.Width)
+	}
+
+	// Drag 5 columns right (20ch -> 25ch): must live-update Style.FlexBasis and resize pane.
+	ctr.Update(tea.MouseClickMsg{X: 19, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseMotionMsg{X: 24, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 24, Y: 10, Button: tea.MouseLeft})
+	if got, _ := ctr.Tree().Var("$w"); got != "25ch" {
+		t.Fatalf("$w after drag = %q, want 25ch", got)
+	}
+	if leftM.lastBounds.Outer.Width != 25 || rightM.lastBounds.Outer.Width != 55 {
+		t.Fatalf("widths after flex-basis drag: left=%d right=%d, want 25 and 55", leftM.lastBounds.Outer.Width, rightM.lastBounds.Outer.Width)
+	}
+
+	// Drag out to 70ch, then shrink viewport to 50 cols -> reclamps $w to 46ch (50 - 4).
+	ctr.Update(tea.MouseClickMsg{X: 24, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseMotionMsg{X: 69, Y: 10, Button: tea.MouseLeft})
+	ctr.Update(tea.MouseReleaseMsg{X: 69, Y: 10, Button: tea.MouseLeft})
+	if leftM.lastBounds.Outer.Width != 70 {
+		t.Fatalf("left width at 70ch = %d, want 70", leftM.lastBounds.Outer.Width)
+	}
+
+	ctr.Update(tea.WindowSizeMsg{Width: 50, Height: 24})
+	if got, _ := ctr.Tree().Var("$w"); got != "46ch" {
+		t.Fatalf("reclamped $w = %q, want 46ch", got)
+	}
+	if leftM.lastBounds.Outer.Width != 46 || rightM.lastBounds.Outer.Width != 4 {
+		t.Fatalf("reclamped widths at 50 cols: left=%d right=%d, want 46 and 4", leftM.lastBounds.Outer.Width, rightM.lastBounds.Outer.Width)
+	}
+}
+
+func TestSplitterFlexBreakpointIdenticalVarValues(t *testing.T) {
+	for _, prop := range []string{"width", "flex-basis"} {
+		t.Run(prop, func(t *testing.T) {
+			raw := fmt.Sprintf(`{
+				"ntlayout": "1",
+				"vars": { "$w": "20ch", "$small": "20ch" },
+				"root": {
+					"display": "flex",
+					"width": "100%%",
+					"height": "100%%",
+					"children": [
+						{
+							"id": "left",
+							"slot": "left",
+							"border": "1ch",
+							"flex-shrink": 0,
+							%q: "$w",
+							"breakpoints": [
+								{ "when": { "max-width": "50ch" }, %q: "$small" }
+							]
+						},
+						{
+							"id": "right",
+							"slot": "right",
+							"border": "1ch",
+							"flex-grow": 1
+						}
+					]
+				}
+			}`, prop, prop)
+
+			// Case 1: Only $w splitter is bound. At 40 cols (where $small is active and both
+			// $w and $small resolve to 20ch), dragging must NOT activate $w or overwrite it.
+			t.Run("single-var-disabled-under-breakpoint", func(t *testing.T) {
+				doc, err := spec.ParseJSON([]byte(raw))
+				if err != nil {
+					t.Fatalf("ParseJSON: %v", err)
+				}
+				ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
+				if err != nil {
+					t.Fatalf("NewContainerFromSpec: %v", err)
+				}
+				leftM := &slotRecorderModel{name: "L"}
+				ctr.SetSlotModel("left", leftM)
+				ctr.BindSplitter(term.Splitter{Target: "left", Edge: term.EdgeRight, Var: "$w"})
+
+				ctr.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+				if leftM.lastBounds.Outer.Width != 20 {
+					t.Fatalf("left width at 40 cols = %d, want 20", leftM.lastBounds.Outer.Width)
+				}
+				ctr.Update(tea.MouseClickMsg{X: 19, Y: 10, Button: tea.MouseLeft})
+				if _, active := ctr.ActiveSplitter(); active {
+					t.Fatal("expected $w splitter to stay inactive when breakpoint substitutes $small (both 20ch)")
+				}
+				ctr.Update(tea.MouseMotionMsg{X: 24, Y: 10, Button: tea.MouseLeft})
+				ctr.Update(tea.MouseReleaseMsg{X: 24, Y: 10, Button: tea.MouseLeft})
+				if got, _ := ctr.Tree().Var("$w"); got != "20ch" {
+					t.Fatalf("$w was overwritten to %q, want 20ch", got)
+				}
+
+				ctr.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+				if leftM.lastBounds.Outer.Width != 20 {
+					t.Fatalf("left width at 80 cols = %d, want 20", leftM.lastBounds.Outer.Width)
+				}
+			})
+
+			// Case 2: Both $w and $small splitters are bound ($w registered first). At 40 cols
+			// (both 20ch), dragging must select $small (index 1) and preserve $w untouched.
+			t.Run("paired-splitters-select-active-var", func(t *testing.T) {
+				doc, err := spec.ParseJSON([]byte(raw))
+				if err != nil {
+					t.Fatalf("ParseJSON: %v", err)
+				}
+				ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
+				if err != nil {
+					t.Fatalf("NewContainerFromSpec: %v", err)
+				}
+				leftM := &slotRecorderModel{name: "L"}
+				ctr.SetSlotModel("left", leftM)
+				ctr.BindSplitter(term.Splitter{Target: "left", Edge: term.EdgeRight, Var: "$w"})
+				ctr.BindSplitter(term.Splitter{Target: "left", Edge: term.EdgeRight, Var: "$small"})
+
+				ctr.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+				ctr.Update(tea.MouseClickMsg{X: 19, Y: 10, Button: tea.MouseLeft})
+				if varName, active := ctr.ActiveSplitter(); !active || varName != "$small" {
+					t.Fatalf("active splitter at 40 cols = (%q, %v), want $small", varName, active)
+				}
+				ctr.Update(tea.MouseMotionMsg{X: 24, Y: 10, Button: tea.MouseLeft})
+				ctr.Update(tea.MouseReleaseMsg{X: 24, Y: 10, Button: tea.MouseLeft})
+				if leftM.lastBounds.Outer.Width != 25 {
+					t.Fatalf("left width under $small drag = %d, want 25", leftM.lastBounds.Outer.Width)
+				}
+				if gotW, _ := ctr.Tree().Var("$w"); gotW != "20ch" {
+					t.Fatalf("$w after $small drag = %q, want 20ch", gotW)
+				}
+				if gotSmall, _ := ctr.Tree().Var("$small"); gotSmall != "25ch" {
+					t.Fatalf("$small after drag = %q, want 25ch", gotSmall)
+				}
+
+				// Widen to 80 cols -> $w (still 20ch) takes over; drag $w to 35ch without touching $small.
+				ctr.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+				if leftM.lastBounds.Outer.Width != 20 {
+					t.Fatalf("left width at 80 cols = %d, want 20", leftM.lastBounds.Outer.Width)
+				}
+				ctr.Update(tea.MouseClickMsg{X: 19, Y: 10, Button: tea.MouseLeft})
+				if varName, active := ctr.ActiveSplitter(); !active || varName != "$w" {
+					t.Fatalf("active splitter at 80 cols = (%q, %v), want $w", varName, active)
+				}
+				ctr.Update(tea.MouseMotionMsg{X: 34, Y: 10, Button: tea.MouseLeft})
+				ctr.Update(tea.MouseReleaseMsg{X: 34, Y: 10, Button: tea.MouseLeft})
+				if leftM.lastBounds.Outer.Width != 35 {
+					t.Fatalf("left width after $w drag = %d, want 35", leftM.lastBounds.Outer.Width)
+				}
+				if gotSmall, _ := ctr.Tree().Var("$small"); gotSmall != "25ch" {
+					t.Fatalf("$small after $w drag = %q, want 25ch", gotSmall)
+				}
+
+				// Shrink back to 40 cols -> $small (25ch) resumes.
+				ctr.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+				if leftM.lastBounds.Outer.Width != 25 {
+					t.Fatalf("left width returning to 40 cols = %d, want 25", leftM.lastBounds.Outer.Width)
+				}
+			})
+		})
+	}
+}
+
 func TestUnitPolicyPreservedAcrossResizeBreakpointsAndSetVar(t *testing.T) {
 	const raw = `{
 		"ntlayout": "1",

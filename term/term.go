@@ -413,6 +413,14 @@ var (
 	}
 )
 
+// BorderHighlight overlays a styled 1-cell border/splitter bar onto the composed
+// canvas (for example when hovering or dragging a resizable pane separator).
+type BorderHighlight struct {
+	Rect  CellRect
+	Glyph string
+	Style lipgloss.Style
+}
+
 // RenderOptions configures terminal composition over a [Solved] layout.
 type RenderOptions struct {
 	// Views maps node IDs to styled ANSI strings rendered inside each node's Content box.
@@ -426,6 +434,8 @@ type RenderOptions struct {
 	// MergeBorders collapses touching or overlapping 1-cell box borders into
 	// clean Unicode junctions (`┬`, `┴`, `├`, `┤`, `┼`).
 	MergeBorders bool
+	// Highlights optionally overlays styled border/splitter bars above normal borders.
+	Highlights []BorderHighlight
 }
 
 const (
@@ -494,6 +504,23 @@ func Render(solved Solved, opts RenderOptions) string {
 
 	if opts.MergeBorders {
 		layers = appendMergedBorders(layers, solved.Cols, solved.Rows, mergedMask, glyphs, opts.BorderStyle, &z)
+	}
+
+	if len(opts.Highlights) > 0 {
+		viewport := CellRect{X: 0, Y: 0, Width: solved.Cols, Height: solved.Rows}
+		for _, hl := range opts.Highlights {
+			r := hl.Rect.Intersect(viewport)
+			if r.Empty() || hl.Glyph == "" {
+				continue
+			}
+			cell := hl.Style.Render(hl.Glyph)
+			for y := r.Y; y < r.Y+r.Height; y++ {
+				for x := r.X; x < r.X+r.Width; x++ {
+					layers = append(layers, lipgloss.NewLayer(cell).X(x).Y(y).Z(z))
+					z++
+				}
+			}
+		}
 	}
 
 	if len(layers) > 0 {
