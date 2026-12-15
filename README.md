@@ -40,7 +40,14 @@ multi-stream app compositor in [Nebula](https://github.com/NimbleTerminal/nebula
 
 ## Install
 
-Requires Go 1.26.8 or later.
+Requires Go 1.26.8 or later. TinyGo 0.45.0 or later (`-gc=boehm`) is supported
+for WebAssembly builds across `ntlayout`, `ntlayout/round`, `ntlayout/spec`,
+`ntlayout/term`, and `ntlayout/spatial` on both browser (`-target=wasm`,
+`GOOS=js`) and WASI (`-target=wasip1`) targets; `ntlayout/px` supports standard
+Go (`native`, `js/wasm`, `wasip1/wasm`) and TinyGo `-target=wasip1`, while
+TinyGo's browser target (`-target=wasm`) is currently unsupported for
+`ntlayout/px` because `nttypeset`'s transitive `ntconfine` dependency calls
+`os.SameFile` (omitted from TinyGo 0.45.0's `GOOS=js` `os` package).
 
 ```sh
 go get nimbleterminal.dev/ntlayout@latest
@@ -149,7 +156,7 @@ ctr, err := term.NewContainerFromSpec(doc, term.DefaultUnitPolicy())
 | `nimbleterminal.dev/ntlayout/round` | Zero-dependency cumulative discrete grid snapper (`round.ToGrid`) preserving `Unrounded` geometry across repeated cell or DPR snaps. |
 | `nimbleterminal.dev/ntlayout/spec` | Declarative `"ntlayout": "1"` JSON/YAML codecs, Draft 2020-12 JSON Schema, static `$vars`, viewport `breakpoints`, and fluent `NodeBuilder`. |
 | `nimbleterminal.dev/ntlayout/term` | Bubble Tea v2 `Container`, Lip Gloss v2 slot composition, collapsed Unicode box-drawing junctions (`┬┼┴`), ANSI/CJK/Kitty APC-safe clipping, and cell hit-testing. |
-| `nimbleterminal.dev/ntlayout/px` | Logical-to-device-pixel DPR snapping (`px.Solve`), border/background RGBA rendering (`px.Render`), and [`nttypeset`](https://github.com/NimbleTerminal/nttypeset) + [`ntfonts`](https://github.com/NimbleTerminal/ntfonts) leaf text layout. |
+| `nimbleterminal.dev/ntlayout/px` | Logical-to-device-pixel DPR snapping (`px.Solve`), border/background RGBA rendering (`px.Render`), and [`nttypeset`](https://github.com/NimbleTerminal/nttypeset) + [`ntfonts`](https://github.com/NimbleTerminal/ntfonts) leaf text layout (standard Go `native`/`js/wasm`/`wasip1` and TinyGo `wasip1`; not TinyGo `-target=wasm` due to `ntconfine`'s `os.SameFile`). |
 | `nimbleterminal.dev/ntlayout/spatial` | Zero-dependency 2D-to-3D `Plane`, `Cylinder`, and `Billboard` quad projection (`spatial.ProjectSlots`, column-major `Mat4` matching `nt3d/math`). |
 
 ## Intentional CSS deviations
@@ -186,6 +193,7 @@ task run-wall-of-screens      # same dashboard.ntlayout.json projected onto 3D C
 task run-nebula-editor-shell  # Nebula Studio IDE shell (<76ch collapse, splitter, A/B split, dock)
 task run-stickers-parity      # 3-row Flexbox ratio grid with zero-seam round.ToGrid(step=1)
 task serve-wasm-site          # browser showcase at http://127.0.0.1:8000/web/
+task serve-wasm-site-tinygo   # TinyGo (-gc=boehm) browser showcase at http://127.0.0.1:8000/
 task record-demo              # re-record docs/media/demo.gif with ntrecord
 ```
 
@@ -198,15 +206,21 @@ library.
 Run `task ci` before submitting changes. It checks Go formatting, module
 tidiness, dependency checksums, `golangci-lint`, `go vet`, race-enabled unit
 tests, `GOOS=js GOARCH=wasm` builds and Node execution tests, headless browser
-demo smoke checks across all four demos, third-party notices, and bounded
-fuzzing across all nine fuzz targets. It requires Go 1.26.8+, a C compiler for
-the race detector, [Task](https://taskfile.dev), and Node.js.
+demo smoke checks across all four demos, third-party notices, bounded fuzzing
+across all nine fuzz targets, and TinyGo WebAssembly tests and 4-demo browser
+builds (`task check-tinygo`, when a TinyGo release of 0.45.0 or newer is
+installed; older releases and development builds fail `task tinygo-version`).
+It requires Go 1.26.8+, a C compiler for the race detector,
+[Task](https://taskfile.dev), and Node.js.
 
 ```sh
-task check              # vet, -race tests, js/wasm tests, site smoke checks & notices
-task lint               # golangci-lint across library and examples
-task fuzz               # 9 fuzz targets, 2s each (override with DURATION=30s)
-task ci                 # full CI preflight matching GitHub Actions
+task check                   # vet, -race tests, js/wasm tests, site smoke checks & notices
+task check-tinygo            # TinyGo >= 0.45.0 WASM/WASI tests & 4-demo browser smoke checks
+task build-wasm-site-tinygo  # build TinyGo (-gc=boehm) showcase into dist/web-tiny/
+task bench                   # compare solver benchmarks across Go and TinyGo toolchains
+task lint                    # golangci-lint across library and examples
+task fuzz                    # 9 fuzz targets, 2s each (override with DURATION=30s)
+task ci                      # full CI preflight matching GitHub Actions
 ```
 
 Contributions and feedback are welcome. Please follow our

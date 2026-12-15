@@ -4,18 +4,21 @@
 package ntlayout
 
 import (
+	"embed"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"io"
 	"math"
-	"os"
-	"path/filepath"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 )
+
+//go:embed fixtures/*.html fixtures/*.expected.json
+var conformanceFixturesFS embed.FS
 
 type expectedEdgesJSON struct {
 	Top    float32 `json:"top"`
@@ -59,14 +62,14 @@ type wordSpec struct {
 }
 
 func TestChromeConformance(t *testing.T) {
-	entries, err := os.ReadDir("fixtures")
+	entries, err := conformanceFixturesFS.ReadDir("fixtures")
 	if err != nil {
 		t.Fatalf("ReadDir(fixtures): %v", err)
 	}
 	var htmlFiles []string
 	for _, e := range entries {
 		if !e.IsDir() && strings.HasSuffix(e.Name(), ".html") {
-			htmlFiles = append(htmlFiles, filepath.Join("fixtures", e.Name()))
+			htmlFiles = append(htmlFiles, path.Join("fixtures", e.Name()))
 		}
 	}
 	slices.Sort(htmlFiles)
@@ -75,14 +78,14 @@ func TestChromeConformance(t *testing.T) {
 	}
 
 	for _, htmlPath := range htmlFiles {
-		base := strings.TrimSuffix(filepath.Base(htmlPath), ".html")
+		base := strings.TrimSuffix(path.Base(htmlPath), ".html")
 		t.Run(base, func(t *testing.T) {
-			rawHTML, err := os.ReadFile(htmlPath)
+			rawHTML, err := conformanceFixturesFS.ReadFile(htmlPath)
 			if err != nil {
 				t.Fatalf("ReadFile(%s): %v", htmlPath, err)
 			}
-			expPath := filepath.Join("fixtures", base+".expected.json")
-			rawExp, err := os.ReadFile(expPath)
+			expPath := path.Join("fixtures", base+".expected.json")
+			rawExp, err := conformanceFixturesFS.ReadFile(expPath)
 			if err != nil {
 				t.Fatalf("ReadFile(%s): %v", expPath, err)
 			}

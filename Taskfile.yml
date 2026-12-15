@@ -8,9 +8,27 @@ env:
 vars:
   EXE: '{{if eq OS "windows"}}.exe{{end}}'
   WASM_PKGS: . ./round ./spec ./term ./px ./spatial
+  # TinyGo's browser target (-target=wasm, GOOS=js) omits os.SameFile, which
+  # ./px pulls in transitively via nttypeset -> ntmediabox -> ntconfine;
+  # ./px is tested under TinyGo's wasip1 target via WASM_PKGS.
+  TINYGO_WASM_PKGS: . ./round ./spec ./term ./spatial
   DEMOS: trading-dashboard wall-of-screens nebula-editor-shell stickers-parity
   GOLANGCI_LINT: github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
   GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
+  # TinyGo 0.45.0 is the minimum supported release and targets Go 1.26's GOROOT.
+  TINYGO_MIN: 0.45.0
+  TINYGO_GOTOOLCHAIN: '{{.TINYGO_GOTOOLCHAIN | default "go1.26.8"}}'
+  TINYGO_WASM_FLAGS: -target wasm -no-debug -gc=boehm -stack-size=256KB
+  BENCH_TOOLCHAINS: gc gc-js gc-wasip1 tinygo-js tinygo-wasip1
+  TINYGO_CHECK: |
+    tinygo_version=$(tinygo version 2>/dev/null | awk '{print $3}')
+    case "$tinygo_version" in
+      ''|*[!0-9.]*|.*|*.) echo "ntlayout needs a TinyGo release of {{.TINYGO_MIN}} or newer; tinygo version says: $(tinygo version 2>&1)"; exit 1 ;;
+    esac
+    if [ "$(printf '%s\n%s\n' '{{.TINYGO_MIN}}' "$tinygo_version" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" != '{{.TINYGO_MIN}}' ]; then
+      echo "ntlayout needs TinyGo {{.TINYGO_MIN}} or newer, not $tinygo_version"
+      exit 1
+    fi
 
 tasks:
   default:
@@ -33,6 +51,7 @@ tasks:
       - task: check
       - task: build
       - task: fuzz
+      - task: check-tinygo
 
   fmt:
     desc: Format Go source in library and examples
@@ -219,6 +238,119 @@ tasks:
     cmds:
       - task: build-wasm-site
       - python3 -m http.server 8000 --bind 127.0.0.1
+
+  tinygo-version:
+    desc: Fail unless tinygo is a TinyGo release of TINYGO_MIN (0.45.0) or newer, as every TinyGo task requires
+    silent: true
+    env:
+      GOTOOLCHAIN: '{{.TINYGO_GOTOOLCHAIN}}'
+    cmds:
+      - |
+        {{.TINYGO_CHECK | indent 8 | trim}}
+
+  test-tinygo:
+    desc: Run ntlayout library tests under TinyGo WebAssembly (Node js/wasm and, when wasmtime is installed, wasip1)
+    deps: [tinygo-version]
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: '{{.TINYGO_GOTOOLCHAIN}}'
+    cmds:
+      - tinygo test -target=wasm -gc=boehm -stack-size=256KB {{.TINYGO_WASM_PKGS}}
+      - |
+        if command -v wasmtime >/dev/null 2>&1; then
+          tinygo test -target=wasip1 -gc=boehm -stack-size=256KB {{.WASM_PKGS}}
+        fi
+
+  build-wasm-tinygo:
+    desc: Build browser WASM demo binaries with TinyGo (-gc=boehm) into dist/web-tiny/demos/ (needs tinygo >= 0.45.0)
+    deps: [tinygo-version]
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: '{{.TINYGO_GOTOOLCHAIN}}'
+    cmds:
+      - mkdir -p dist/web-tiny/demos
+      - for: { var: DEMOS }
+        cmd: cd examples && tinygo build {{.TINYGO_WASM_FLAGS}} -o ../dist/web-tiny/demos/{{.ITEM}}.wasm ./{{.ITEM}}
+
+  build-wasm-site-tinygo:
+    aliases: [build-web-tinygo, build-tinygo]
+    desc: Build TinyGo browser WASM demos into dist/web-tiny, export TinyGo booba/ntwebterm assets, and run smoke checks
+    deps: [tinygo-version]
+    env:
+      GOTOOLCHAIN: '{{.TINYGO_GOTOOLCHAIN}}'
+    cmds:
+      - task: build-wasm-tinygo
+      - cp web/index.html web/site.css web/site.js LICENSE THIRD_PARTY_NOTICES.md dist/web-tiny/
+      - go -C examples tool booba-assets --toolchain tinygo --no-index ../dist/web-tiny
+      - task: check-site-tinygo
+
+  check-site-tinygo:
+    desc: Validate TinyGo site assets and run headless Node booba smoke sessions on all four TinyGo WASM demos
+    cmds:
+      - node --check dist/web-tiny/site.js
+      - node scripts/check-site.mjs dist/web-tiny
+      - node scripts/smoke-demo.mjs trading-dashboard dist/web-tiny
+      - node scripts/smoke-demo.mjs wall-of-screens dist/web-tiny
+      - node scripts/smoke-demo.mjs nebula-editor-shell dist/web-tiny
+      - node scripts/smoke-demo.mjs stickers-parity dist/web-tiny
+
+  serve-wasm-site-tinygo:
+    desc: Build and serve TinyGo interactive browser demos at http://127.0.0.1:8000/
+    cmds:
+      - task: build-wasm-site-tinygo
+      - python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/web-tiny
+
+  check-tinygo:
+    desc: Run TinyGo version gate, library WASM tests, and 4-demo TinyGo browser smoke checks when tinygo is installed
+    cmds:
+      - |
+        if command -v tinygo >/dev/null 2>&1; then
+          task test-tinygo
+          task build-wasm-site-tinygo
+        fi
+
+  bench:
+    desc: Run solver benchmarks across Go and TinyGo toolchains into dist/bench/ (vars BENCH, TOOLCHAINS, COUNT, BENCHTIME)
+    silent: true
+    vars:
+      BENCH: '{{.BENCH | default "."}}'
+      TOOLCHAINS: '{{.TOOLCHAINS | default .BENCH_TOOLCHAINS}}'
+      COUNT: '{{.COUNT | default "3"}}'
+      BENCHTIME: '{{.BENCHTIME | default "500ms"}}'
+      OUT: '{{.OUT | default "dist/bench"}}'
+    cmds:
+      - |
+        set -eu
+        root=$(pwd)
+        out="$root/{{.OUT}}"
+        mkdir -p "$out"
+        export PATH="$(go env GOROOT)/lib/wasm:$PATH"
+        for tc in {{.TOOLCHAINS}}; do
+          case $tc in
+            gc) need=go ;;
+            gc-js|tinygo-js) need=node ;;
+            gc-wasip1|tinygo-wasip1) need=wasmtime ;;
+            *) echo "bench: unknown toolchain $tc (one of {{.BENCH_TOOLCHAINS}})"; exit 1 ;;
+          esac
+          case $tc in tinygo-*) command -v tinygo >/dev/null 2>&1 || need=tinygo ;; esac
+          if ! command -v "$need" >/dev/null 2>&1; then
+            echo "bench: skipping $tc (missing $need)"
+            continue
+          fi
+          case $tc in
+            tinygo-*)
+              task tinygo-version
+              ;;
+          esac
+          echo "bench: running $tc -> {{.OUT}}/$tc.txt"
+          case $tc in
+            gc) go test -mod=readonly -run '^$' -bench '{{.BENCH}}' -benchmem -count {{.COUNT}} -benchtime {{.BENCHTIME}} . ;;
+            gc-js) GOOS=js GOARCH=wasm go test -mod=readonly -run '^$' -bench '{{.BENCH}}' -benchmem -count {{.COUNT}} -benchtime {{.BENCHTIME}} . ;;
+            gc-wasip1) GOOS=wasip1 GOARCH=wasm go test -mod=readonly -run '^$' -bench '{{.BENCH}}' -benchmem -count {{.COUNT}} -benchtime {{.BENCHTIME}} . ;;
+            tinygo-js) GOTOOLCHAIN='{{.TINYGO_GOTOOLCHAIN}}' tinygo test -target=wasm -gc=boehm -stack-size=256KB -run '^$' -bench '{{.BENCH}}' -benchmem -count {{.COUNT}} -benchtime {{.BENCHTIME}} . ;;
+            tinygo-wasip1) GOTOOLCHAIN='{{.TINYGO_GOTOOLCHAIN}}' tinygo test -target=wasip1 -gc=boehm -stack-size=256KB -run '^$' -bench '{{.BENCH}}' -benchmem -count {{.COUNT}} -benchtime {{.BENCHTIME}} . ;;
+          esac | tee "$out/$tc.txt"
+        done
 
   notices:
     desc: Regenerate THIRD_PARTY_NOTICES.md from library, demo, and browser runtime dependencies

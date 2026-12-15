@@ -41,6 +41,10 @@ task run-wall-of-screens -- -out /tmp/wall.png
 task serve-wasm-site
 # Open http://127.0.0.1:8000/web/
 
+task serve-wasm-site-tinygo
+# Build with TinyGo >= 0.45.0 (-target wasm -no-debug -gc=boehm) into dist/web-tiny/
+# and serve at http://127.0.0.1:8000/
+
 task record-demo
 # Re-records examples/demo.tape -> docs/media/demo.gif via ntrecord (with Kitty graphics)
 ```

@@ -31,11 +31,15 @@ Project rules and architectural invariants for agents and humans working on
    `examples/stickers-parity`) live in `examples/go.mod` so `ntcharts`, `nt3d`,
    `ntpicture`, and `booba` browser assets never pollute `nimbleterminal.dev/ntlayout`'s
    module graph.
-6. **Pure Go & WASM discipline.**
+6. **Pure Go, WASM & TinyGo discipline.**
    `ntlayout` and `examples/` build and test with `GOWORK=off` and
    `CGO_ENABLED=0`, and must pass native `-race` tests, `GOOS=js GOARCH=wasm`
    Node execution tests, headless `booba` + `ntwebterm` browser demo smoke
-   checks, and bounded fuzzing (`task ci`).
+   checks, TinyGo 0.45.0+ (`-gc=boehm`) WebAssembly tests and demo smoke checks
+   (`task check-tinygo`, skipped only when `tinygo` is not installed; older
+   releases or dev builds fail `task tinygo-version`; `px/` runs under TinyGo
+   `wasip1` rather than `-target=wasm` while transitive `ntconfine` uses
+   `os.SameFile`), and bounded fuzzing (`task ci`).
 7. **MIT licensing and third-party notices.**
    Every Go source file carries `Copyright (c) 2026 Neomantra Corp. All rights reserved.`
    and `SPDX-License-Identifier: MIT`. Run `task notices` whenever dependencies

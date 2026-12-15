@@ -9,6 +9,10 @@ import (
 	"nimbleterminal.dev/ntlayout"
 )
 
+// benchLayoutSink retains each benchmark's solved root layout so compilers
+// such as TinyGo cannot elide benchmark work.
+var benchLayoutSink ntlayout.Layout
+
 func buildDashboard200() (*ntlayout.ArenaTree, ntlayout.NodeID, ntlayout.NodeID) {
 	tree := ntlayout.NewTree()
 
@@ -116,6 +120,7 @@ func BenchmarkDashboard200Full(b *testing.B) {
 		markSubtreeDirty(tree, root)
 		ntlayout.ComputeLayout(tree, root, avail)
 	}
+	benchLayoutSink = tree.Layout(root)
 }
 
 func BenchmarkDashboard200Resize(b *testing.B) {
@@ -132,6 +137,7 @@ func BenchmarkDashboard200Resize(b *testing.B) {
 			ntlayout.ComputeLayout(tree, root, availA)
 		}
 	}
+	benchLayoutSink = tree.Layout(root)
 }
 
 func BenchmarkDashboard200IncrementalLeaf(b *testing.B) {
@@ -144,6 +150,7 @@ func BenchmarkDashboard200IncrementalLeaf(b *testing.B) {
 		tree.MarkDirty(targetLeaf)
 		ntlayout.ComputeLayout(tree, root, avail)
 	}
+	benchLayoutSink = tree.Layout(root)
 }
 
 func BenchmarkLargeMixedTree10k(b *testing.B) {
@@ -155,6 +162,7 @@ func BenchmarkLargeMixedTree10k(b *testing.B) {
 		markSubtreeDirty(tree, root)
 		ntlayout.ComputeLayout(tree, root, avail)
 	}
+	benchLayoutSink = tree.Layout(root)
 }
 
 func markSubtreeDirty(tree *ntlayout.ArenaTree, id ntlayout.NodeID) {

@@ -14,9 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
-	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.yaml.in/yaml/v3"
 
 	"nimbleterminal.dev/ntlayout"
@@ -41,18 +39,6 @@ type UnitError = ntlayout.UnitError
 
 // VarError aliases ntlayout.VarError so callers can errors.As against either package.
 type VarError = ntlayout.VarError
-
-var compileSchemaOnce = sync.OnceValues(func() (*jsonschema.Schema, error) {
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(rawSchemaBytes))
-	if err != nil {
-		return nil, fmt.Errorf("ntlayout/spec: parse embedded schema: %w", err)
-	}
-	c := jsonschema.NewCompiler()
-	if err := c.AddResource(SchemaURI, doc); err != nil {
-		return nil, fmt.Errorf("ntlayout/spec: add schema resource: %w", err)
-	}
-	return c.Compile(SchemaURI)
-})
 
 // Document is the in-memory representation of a validated "ntlayout": "1" spec.
 type Document struct {
@@ -236,12 +222,8 @@ func parseRawObject(raw any) (*Document, error) {
 		}
 	}
 
-	sch, err := compileSchemaOnce()
-	if err != nil {
+	if err := validateRawSchema(raw); err != nil {
 		return nil, err
-	}
-	if err := sch.Validate(raw); err != nil {
-		return nil, fmt.Errorf("ntlayout/spec: schema validation failed: %w", err)
 	}
 
 	rootMap := raw.(map[string]any)
@@ -281,7 +263,8 @@ func parseRawObject(raw any) (*Document, error) {
 func preScanUnitsAndVars(rootMap map[string]any) error {
 	vars := make(map[string]string)
 	if vm, ok := rootMap["vars"].(map[string]any); ok {
-		for k, v := range vm {
+		for _, k := range sortedMapKeys(vm) {
+			v := vm[k]
 			if !ntlayout.IsVarName(k) {
 				return &VarError{Path: "vars", Property: k, Name: k, Reason: "variable name must match $<Ident>"}
 			}

@@ -63,8 +63,15 @@ func Run(m Demo) error {
 
 // Main runs m via booba and exits non-zero on error.
 func Main(m Demo) {
-	if err := Run(m); err != nil {
+	Exit(Run(m))
+}
+
+// Exit terminates with status 1 on error and signals clean completion to the
+// host runtime otherwise.
+func Exit(err error) {
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	exitZero()
 }

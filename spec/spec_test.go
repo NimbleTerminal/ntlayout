@@ -6,70 +6,40 @@ package spec_test
 import (
 	"bytes"
 	"errors"
-	"os"
-	"strings"
 	"testing"
 
 	"nimbleterminal.dev/ntlayout"
 	"nimbleterminal.dev/ntlayout/spec"
 )
 
-func TestSpecMarkdownExamplesValidateAndRoundTrip(t *testing.T) {
-	mdBytes, err := os.ReadFile("../SPEC.md")
-	if err != nil {
-		t.Fatalf("ReadFile(../SPEC.md): %v", err)
+func TestSchemaStructuralRejections(t *testing.T) {
+	invalid := []struct {
+		name string
+		json string
+	}{
+		{"array_root", `[]`},
+		{"missing_version", `{"root":{"display":"block"}}`},
+		{"bad_version", `{"ntlayout":"2","root":{"display":"block"}}`},
+		{"missing_root", `{"ntlayout":"1"}`},
+		{"unknown_root_key", `{"ntlayout":"1","extra":true,"root":{"display":"block"}}`},
+		{"bad_doc_id", `{"ntlayout":"1","id":"bad id","root":{"display":"block"}}`},
+		{"unknown_node_key", `{"ntlayout":"1","root":{"display":"block","unknown":1}}`},
+		{"slot_with_children", `{"ntlayout":"1","root":{"slot":"leaf","children":[{"display":"block"}]}}`},
+		{"missing_when", `{"ntlayout":"1","root":{"display":"block","breakpoints":[{"display":"none"}]}}`},
+		{"empty_when", `{"ntlayout":"1","root":{"display":"block","breakpoints":[{"when":{},"display":"none"}]}}`},
+		{"unknown_when_key", `{"ntlayout":"1","root":{"display":"block","breakpoints":[{"when":{"orientation":"landscape"},"display":"none"}]}}`},
+		{"zero_aspect_ratio", `{"ntlayout":"1","root":{"display":"block","aspect-ratio":0}}`},
+		{"non_int_order", `{"ntlayout":"1","root":{"display":"block","order":1.5}}`},
+		{"neg_flex_grow", `{"ntlayout":"1","root":{"display":"block","flex-grow":-1}}`},
+		{"bad_edges_key", `{"ntlayout":"1","root":{"display":"block","padding":{"top":4,"middle":2}}}`},
+		{"bad_overflow_key", `{"ntlayout":"1","root":{"display":"block","overflow":{"x":"clip","z":"scroll"}}}`},
 	}
-	lines := strings.Split(string(mdBytes), "\n")
-	var blocks []string
-	var cur []string
-	inJSON := false
-	for _, ln := range lines {
-		if strings.HasPrefix(ln, "```json") {
-			inJSON = true
-			cur = nil
-			continue
-		}
-		if inJSON && strings.HasPrefix(ln, "```") {
-			inJSON = false
-			block := strings.Join(cur, "\n")
-			if strings.Contains(block, `"ntlayout"`) {
-				blocks = append(blocks, block)
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := spec.ParseJSON([]byte(tc.json)); err == nil {
+				t.Fatalf("expected ParseJSON(%s) to fail", tc.name)
 			}
-			continue
-		}
-		if inJSON {
-			cur = append(cur, ln)
-		}
-	}
-	if len(blocks) < 2 {
-		t.Fatalf("expected at least 2 full ntlayout JSON examples in SPEC.md, got %d", len(blocks))
-	}
-
-	for i, blk := range blocks {
-		tree1, root1, slots1, err := spec.LoadTreeJSON([]byte(blk))
-		if err != nil {
-			t.Fatalf("SPEC.md example #%d LoadTreeJSON failed: %v", i, err)
-		}
-		if len(slots1) == 0 {
-			t.Fatalf("SPEC.md example #%d produced 0 slots", i)
-		}
-
-		canon1, err := spec.MarshalTreeJSON(tree1, root1)
-		if err != nil {
-			t.Fatalf("SPEC.md example #%d MarshalTreeJSON failed: %v", i, err)
-		}
-
-		tree2, root2, _, err := spec.LoadTreeJSON(canon1)
-		if err != nil {
-			t.Fatalf("SPEC.md example #%d reload canonical JSON failed: %v\ncanonical:\n%s", i, err, canon1)
-		}
-		canon2, err := spec.MarshalTreeJSON(tree2, root2)
-		if err != nil {
-			t.Fatalf("SPEC.md example #%d second MarshalTreeJSON failed: %v", i, err)
-		}
-		if !bytes.Equal(canon1, canon2) {
-			t.Fatalf("SPEC.md example #%d canonical round-trip mismatch:\n--- canon1 ---\n%s\n--- canon2 ---\n%s", i, canon1, canon2)
-		}
+		})
 	}
 }
 

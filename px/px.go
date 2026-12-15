@@ -8,6 +8,12 @@
 // geometry in logical pixels and snaps cumulatively to the device-pixel grid via
 // round.ToGrid(tree, root, 1/dpr), while nttypeset shapes, wraps, and rasterizes
 // rich styled paragraphs, code blocks, and tables inside leaf content boxes.
+//
+// Portability: px builds and tests under standard Go (native, GOOS=js
+// GOARCH=wasm, GOOS=wasip1 GOARCH=wasm) and TinyGo -target=wasip1. TinyGo's
+// browser target (-target=wasm, GOOS=js) is currently unsupported because
+// nttypeset's transitive ntconfine dependency references os.SameFile, which
+// TinyGo 0.45.0 omits on GOOS=js.
 package px
 
 import (

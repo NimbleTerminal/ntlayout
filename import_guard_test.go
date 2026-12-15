@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Neomantra Corp. All rights reserved.
 // SPDX-License-Identifier: MIT
 
+// TinyGo's wasm and wasip1 test runners do not mount the repository directory.
+//go:build !(tinygo && (js || wasip1))
+
 package ntlayout
 
 import (

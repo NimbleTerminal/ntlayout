@@ -6,7 +6,6 @@ require (
 	charm.land/bubbletea/v2 v2.3.0
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/charmbracelet/x/ansi v0.12.0
-	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	go.yaml.in/yaml/v3 v3.0.6
 	nimbleterminal.dev/ntfonts v0.3.1
 	nimbleterminal.dev/nttypeset v0.4.0
