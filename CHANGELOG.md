@@ -2,6 +2,26 @@
 
 All notable changes to `nimbleterminal.dev/ntlayout` are documented in this file.
 
+## [0.2.0] - 2026-12-15
+
+### Added
+
+- **Interactive terminal mouse splitters (`ntlayout/term`)**: Reusable border-edge (`EdgeRight`, `EdgeLeft`, `EdgeBottom`, `EdgeTop`) and gutter (`EdgeGutter`) mouse splitters on `term.Container` (`BindSplitter`, `ClearSplitters`, `SetSplitterStyles`, `ActiveSplitter`, `ResetSplitter`, `NodeByID`, and `SplitterChangedMsg`) with live `$var` track resizing, hover/active border highlights, double-click reset to default, sibling space reservation (`MaxReserve`, defaulting to 4 cells so handles stay reachable at full drag), and automatic disabling when responsive breakpoints stack panes.
+- **TinyGo 0.45.0+ WebAssembly support**: Browser (`-target=wasm -gc=boehm`) and WASI (`-target=wasip1 -gc=boehm`) support across `ntlayout`, `ntlayout/round`, `ntlayout/spec`, `ntlayout/term`, `ntlayout/spatial`, and all four interactive browser demos (`task check-tinygo`, `task build-wasm-site-tinygo`, `task serve-wasm-site-tinygo`). `ntlayout/px` is also supported under TinyGo `-target=wasip1` (TinyGo's browser `-target=wasm` target is currently unsupported for `ntlayout/px` because `nttypeset`'s transitive `ntconfine` dependency calls `os.SameFile`, omitted from TinyGo 0.45.0's `GOOS=js` `os` package).
+- **Expanded fuzzing & cross-toolchain benchmark suite**: Expanded `FUZZ_TARGETS` (`task fuzz` / `fuzz.nimbleterminal.com`) to 11 targets—adding `FuzzTermSplitters` and `FuzzPxTypesetSlot`, canonical CSS grammar and spec JSON/YAML round-trip assertions, and 2D/3D invariant checks—and added benchmarks across `.`, `./round`, `./spec`, `./term`, `./px`, and `./spatial` with side-by-side `benchstat` comparisons across `gc`, `gc-js`, `gc-wasip1`, `tinygo-js`, and `tinygo-wasip1` (`task bench`, including `BASE` regression diffs).
+
+### Changed
+
+- **Zero-dependency pure-Go spec schema validator (`ntlayout/spec`)**: Replaced `github.com/santhosh-tekuri/jsonschema/v6` with a deterministic pure-Go validator for `ntlayout.schema.json` (`spec/schema.go`), dropping an external module dependency and eliminating reflection/regexp overhead across Go and TinyGo WebAssembly builds.
+- **Batched terminal border and highlight composition (`ntlayout/term`)**: `term.Render` now batches contiguous horizontal border glyph runs and `BorderHighlight` bars into single Lip Gloss layers instead of allocating per-cell layers.
+- **Updated Go dependencies**: Upgraded to `charm.land/bubbletea/v2` `v2.3.0` (removing the temporary `neomantra/bubbletea/v2` `GOOS=js` fork `replace` directive in `examples/`), `nimbleterminal.dev/booba` `v0.14.0`, `nimbleterminal.dev/nt3d` `v0.15.0`, and `github.com/NimbleMarkets/ntcharts/v2` `v2.10.0`.
+
+### Fixed
+
+- **Live `flex-basis` & shorthand/longhand `$var` rebinding, atomic rollback, surface unit scaling, and breakpoint provenance (`ntlayout/spec`, `ntlayout`, `ntlayout/term`, `ntlayout/px`)**: `spec.EvaluateBreakpoints` and `spec.RebindVars` now atomically rebind `flex-basis`, single- and mixed-token `inset`/`padding`/`border`/`margin`/`gap` shorthands (preserving explicit `row-gap`/`column-gap` overrides across both rebinding and canonical serialization), `auto-columns`/`auto-rows`, and `scrollbar-width` `$var` references alongside Grid tracks and `width`/`height`/`min-*`/`max-*`; preserve unscaled declarative `BaseStyle` and configured `term.UnitPolicy` / `px.UnitPolicy` conversions across resizes, `row` ↔ `column` `flex-direction` breakpoints, and `SetVar` updates (with full atomic rollback via `ArenaTree.DeleteVar`); and keep `NodeMeta.ActiveVarRefs` synchronized across both `EvaluateBreakpoints` and `RebindVars` without mutating canonical `VarRefs`.
+- **Splitter hit testing, breakpoint provenance, resize reclamping & consecutive drag handling (`ntlayout/term`)**: Splitters now verify active `$var` provenance across both Grid and Flexbox (`width`/`height`/`flex-basis`) breakpoints—disabling inactive splitters even when two variables resolve to identical dimensions; border hit testing checks the exact `(col, row)` mouse cell against neighboring slot interiors; `Container.Resize` reclamps active interactive `$var` overrides (accounting for preceding/trailing fixed tracks and gutter offsets); explicit `MaxCells` bounds below 4 are honored over the default 4-cell `MinCells`; default `MaxReserve` (`<= 0`) reserves 4 sibling cells; and dragging clears double-click reset eligibility.
+- **3D projection numerical bounds (`ntlayout/spatial`)**: Hardened `Vec3.Len`, `Vec3.Normalize`, `BasisTransform`, and `TexturePixels` clamping against overflow and `0 * Inf` `NaN` values on extreme `UnitsPerMeter`, `PixelsPerMeter`, or large `float32` vectors across 32-bit WebAssembly and 64-bit targets.
+
 ## [0.1.0] - 2026-11-15
 
 ### Added

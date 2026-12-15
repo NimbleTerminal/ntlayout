@@ -237,7 +237,10 @@ Each node may carry an ordered `"breakpoints"` array:
    inclusive).
 2. Breakpoints are evaluated solely against the **root viewport's definite
    `(width, height)`** prior to layout solving — never against parent or child
-   sizes — guaranteeing $O(N)$ evaluation with zero layout cycles.
+   sizes — guaranteeing $O(N)$ rule evaluation and unit-scaling callbacks with
+   zero layout cycles (when a child uses an axis-asymmetric surface `UnitPolicy`
+   on `flex-basis`, 2D schedule verification over $R$ parent/child flex rules
+   may perform $O(R^2)$ slab checks while keeping scaling callbacks $O(R)$).
 3. Matching rules on a node apply in **declaration order** as shallow property
    overrides over that node's base style. A breakpoint **cannot** add, remove,
    or reorder `"children"` or change `"slot"` / `"id"` (use `"display": "none"`
